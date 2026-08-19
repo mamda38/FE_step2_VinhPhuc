@@ -10,6 +10,8 @@ import requests
 
 ics_url = f"http://{settings.ics_host}:7020"
 logger = get_logger("camera_ai_app")
+# Log ingestion/robot-data trên worker Celery → file logs/celery_YYYYMMDD.log
+ingestion_logger = get_logger("camera_ai_celery")
 
 async def save_agv_data(payload: list):
     agv_collection = get_collection("agv_data")
@@ -41,32 +43,51 @@ async def save_agv_data(payload: list):
                     agv_record["area_id"] = data["area_id"]
                     agv_record["group_id"] = data["group_id"]
                     agv_record["route_id"] = data["route_id"]
-                agv_data.append(agv_record)
-                saved_count += 1
+
+                if agv_record['order_id'] is not None:
+                    agv_data.append(agv_record)
+                    saved_count += 1
 
                 if agv_record['device_code'] == 'VHL1':
                     await vhl_service.update_robot_state(agv_record['state'])
         
         if len(agv_data) > 0:
             await agv_collection.insert_many(agv_data)
+        inserted = len(agv_data)
+        records_in = len(payload) if isinstance(payload, list) else 0
         logger.info(f"Successfully saved {saved_count} AGV records")
-        return {"status": "success", "saved_count": saved_count}
+        ingestion_logger.info(
+            "[robot-data][save_agv_data] records_in=%s eligible_saved=%s inserted=%s "
+            "(chỉ InTask/Idle và có order_id)",
+            records_in,
+            saved_count,
+            inserted,
+        )
+        return {"status": "success", "saved_count": saved_count, "inserted": inserted}
 
     except Exception as e:
         logger.error(f"Error saving agv data: {e}")
+        ingestion_logger.error("[robot-data][save_agv_data] Lỗi: %s", e)
         return {"status": "error", "message": str(e)}
 
 
 async def get_group_id(device_code):
-    """Get group_id for device_code. Returns None if not found."""
+    """Resolve WS channel key (area_id) from robot_list lookup. Returns None if not found."""
     if not device_code:
         return None
     routes_collection = get_collection("routes")
-    # Find route where device_code is in robot_list array
     route = await routes_collection.find_one({"robot_list": {"$in": [device_code]}})
-    if not route or "group_id" not in route:
+    if not route:
         return None
-    return str(route.get("area_id")) if route.get("area_id") else None
+    if route.get("area_id") is None:
+        ingestion_logger.warning(
+            "[robot-data][resolve_area] Route có robot_list chứa %r nhưng thiếu area_id: route_id=%s group_id=%s",
+            device_code,
+            route.get("route_id"),
+            route.get("group_id"),
+        )
+        return None
+    return str(route.get("area_id"))
 
 async def extract_task_by_group_id(device_code: str):
     routes = get_collection("routes")
@@ -86,22 +107,53 @@ async def extract_task_by_group_id(device_code: str):
 
 
 async def get_agv_position(payload: list):
+    """Nhóm robot theo area_id (WS /ws/group/{area_id}). Log chi tiết trên Celery."""
     grouped_data = {}
-    
-    for record in payload:
+    records = payload if isinstance(payload, list) else []
+    skipped_no_name = 0
+    unmapped = []
+
+    for record in records:
         device_name = record.get("deviceName")
+        device_code = record.get("deviceCode")
         if not device_name:
+            skipped_no_name += 1
+            ingestion_logger.warning(
+                "[robot-data][group] Bỏ qua record không có deviceName: deviceCode=%r state=%s",
+                device_code,
+                record.get("state"),
+            )
             continue
-            
-        # Get group_id for this device
-        group_id = await get_group_id(device_name)
-        if not group_id or group_id == "None":
+
+        # WS target = area_id (tên biến group_id lịch sử)
+        area_id = await get_group_id(device_name)
+        lookup_key = "deviceName"
+        if (not area_id or area_id == "None") and device_code:
+            area_id = await get_group_id(device_code)
+            lookup_key = "deviceCode" if area_id else lookup_key
+
+        if not area_id or area_id == "None":
+            route_hint = await extract_task_by_group_id(device_name)
+            unmapped.append(
+                {
+                    "deviceName": device_name,
+                    "deviceCode": device_code,
+                    "route_area_id": route_hint.get("area_id"),
+                    "route_group_id": route_hint.get("group_id"),
+                }
+            )
+            ingestion_logger.warning(
+                "[robot-data][group] Không map WS area_id: deviceName=%r deviceCode=%r "
+                "(đã thử robot_list với deviceName rồi deviceCode) route_hint=%s",
+                device_name,
+                device_code,
+                route_hint,
+            )
             continue
-        
-        # Prepare robot info (thêm state để FE filter và đếm theo nhóm)
+
         robot_info = {
-            "device_code": record.get("deviceCode"),
-            "device_name": record.get("deviceName"),
+            "device_code": device_code,
+            "device_name": device_name,
             "battery": record.get("battery"),
             "speed": record.get("speed"),
             "state": record.get("state"),
@@ -109,14 +161,39 @@ async def get_agv_position(payload: list):
             "payLoad": record.get("payLoad"),
             "oritation": record.get("oritation"),
             "devicePositionReceived": record.get("devicePositionRec"),
-            "created_at": datetime.now().isoformat()
+            "created_at": datetime.now().isoformat(),
         }
-        
-        # Group by group_id
-        if group_id not in grouped_data:
-            grouped_data[group_id] = []
-        grouped_data[group_id].append(robot_info)
-    
+
+        if area_id not in grouped_data:
+            grouped_data[area_id] = []
+        grouped_data[area_id].append(robot_info)
+        ingestion_logger.debug(
+            "[robot-data][group] Robot vào ws_target_area_id=%s qua %s: name=%r code=%r state=%s",
+            area_id,
+            lookup_key,
+            device_name,
+            device_code,
+            record.get("state"),
+        )
+
+    summary = {k: len(v) for k, v in grouped_data.items()}
+    ingestion_logger.info(
+        "[robot-data][group] records_in=%s mapped_areas=%s robots_per_area=%s "
+        "skipped_no_name=%s unmapped_count=%s unmapped=%s",
+        len(records),
+        list(grouped_data.keys()),
+        summary,
+        skipped_no_name,
+        len(unmapped),
+        unmapped[:20],
+    )
+    if not grouped_data and records:
+        ingestion_logger.warning(
+            "[robot-data][group] Payload có %s record nhưng không publish được area nào — "
+            "kiểm tra routes.robot_list vs deviceName/deviceCode từ ICS",
+            len(records),
+        )
+
     return grouped_data
 
 async def get_robot_data_by_task(order_id: str):
@@ -341,7 +418,13 @@ async def get_success_task_by_hour(area_id: Optional[str] = None, group_id: Opti
         return dt
 
     # 8 bucket: giờ thực từ (now-7h) đến giờ hiện tại (vd. 2,3,...,9)
-    hour_keys_ordered = [str((start_time + timedelta(hours=i)).hour) for i in range(8)]
+    # Bỏ khung giờ 2h, 3h, 4h — chỉ giữ từ 5h trở đi
+    _EXCLUDED_HOURS = {2, 3, 4}
+    hour_keys_ordered = [
+        str((start_time + timedelta(hours=i)).hour)
+        for i in range(8)
+        if (start_time + timedelta(hours=i)).hour not in _EXCLUDED_HOURS
+    ]
     hour_keys_set = set(hour_keys_ordered)
 
     def aggregate_by_hour(tasks_list):
@@ -1164,9 +1247,15 @@ async def get_system_payload_efficiency_hourly_8h(area_id = None, group_id = Non
         expected_end = end_time.replace(minute=0, second=0, microsecond=0)
         expected_start = expected_end - timedelta(hours=7)
 
+        # Bỏ khung giờ 2h, 3h, 4h — chỉ giữ từ 5h trở đi
+        _EXCLUDED_HOURS = {2, 3, 4}
+
         final_history = []
         current_slot = expected_start
         while current_slot <= expected_end:
+            if current_slot.hour in _EXCLUDED_HOURS:
+                current_slot += timedelta(hours=1)
+                continue
             hour_key = current_slot.strftime("%Y-%m-%d %H:00")
             item = raw_by_hour.get(hour_key)
             if item is None:
@@ -1293,14 +1382,14 @@ async def save_agv_work_duration_by_hour(target_date: Optional[datetime] = None)
         # save_collection = get_collection("tesst")
 
         day = target_date.date() if target_date else datetime.now().date()
-        # Chỉ lấy và tính từ 5:00 sáng đến 24:00 (12h đêm); mỗi thiết bị chỉ tính từ bản ghi đầu tiên
-        day_start = datetime.combine(day, time(5, 0, 0))  # 5h sáng
-        day_end = datetime.combine(day, datetime.min.time()) + timedelta(days=1)  # 0h ngày sau
+        # Chỉ lấy và tính từ 6:00 đến 11:20; mỗi thiết bị chỉ tính từ bản ghi đầu tiên
+        day_start = datetime.combine(day, time(6, 0, 0))   # 6h sáng
+        day_end = datetime.combine(day, time(11, 20, 0))   # 11h20
         date_str = day.strftime("%Y-%m-%d")
 
-        # Query chỉ từ 5h đến 24h; tính từ bản ghi đầu tiên của mỗi thiết bị đến 24h
+        # Query chỉ từ 6h đến 11h20
         cursor = agv_collection.find(
-            {"created_at": {"$gte": day_start, "$lt": day_end}},
+            {"created_at": {"$gte": day_start, "$lte": day_end}},
             {"device_code": 1, "device_name": 1, "state": 1, "payLoad": 1, "created_at": 1, "speed": 1},
         ).sort([("device_code", 1), ("created_at", 1)])
 

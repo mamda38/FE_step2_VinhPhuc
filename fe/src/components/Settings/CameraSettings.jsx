@@ -23,10 +23,8 @@ const CameraSettings = () => {
   const { t } = useTranslation();
   const { currAreaId, currAreaName } = useArea();
   const { cameras, setCameras, loading, refetch: loadCamerasFromDatabase } = useLoadCameraFromDatabase(currAreaId, t);
-  const { handleSaveCameras, saving, validateRTSPUrl, validateROI } = useHandleSaveCameras(cameras, loadCamerasFromDatabase, t);
-  const [ healthCheckStatus, setHealthCheckStatus ] = useState([]);
+  const { handleSaveCameras, saving, validateRTSPUrl, validateROI } = useHandleSaveCameras(cameras, loadCamerasFromDatabase, t, currAreaId);
   const [ selectedCamera, setSelectedCamera ] = useState(null);
-  const [loadingStream, setLoadingStream] = useState(false);
 
   // useEffect(() => {
   //   const fetchHealthCheckStatus = async () => {
@@ -145,6 +143,7 @@ const CameraSettings = () => {
                   }}
                 >
                   <div className="flex-1 space-y-4 min-w-0">
+                    {/* Row 1: Camera Name + RTSP URL */}
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                       <div className="min-w-0">
                         <Label className="text-sm lg:text-base text-black font-medium">{t('settings.cameraName')}</Label>
@@ -176,6 +175,52 @@ const CameraSettings = () => {
                         {camera.camera_path && !isValidRTSP && (
                           <p className="text-sm text-red-500 mt-1">{t('settings.urlMustBeRtsp')}</p>
                         )}
+                      </div>
+                    </div>
+
+                    {/* Row 2: Area Name + Node ID */}
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                      <div className="min-w-0">
+                        <Label className="text-sm lg:text-base text-black font-medium">Area Name</Label>
+                        <Input
+                          placeholder="Area Name"
+                          value={camera.area_name || ''}
+                          onChange={(e) => updateCameraField(camera.id, 'area_name', e.target.value)}
+                          className="mt-1 text-sm lg:text-base h-10 lg:h-11 border border-gray-500 rounded-md text-black"
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <Label className="text-sm lg:text-base text-black font-medium">Node ID</Label>
+                        <Input
+                          placeholder="Node ID"
+                          value={camera.node_id || ''}
+                          onChange={(e) => updateCameraField(camera.id, 'node_id', e.target.value)}
+                          className="mt-1 text-sm lg:text-base h-10 lg:h-11 border border-gray-500 rounded-md text-black"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Row 3: Source Owner + Type Model */}
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                      <div className="min-w-0">
+                        <Label className="text-sm lg:text-base text-black font-medium">Source Owner</Label>
+                        <Input
+                          placeholder="Source Owner"
+                          type="number"
+                          value={camera.source_owner ?? ''}
+                          onChange={(e) => updateCameraField(camera.id, 'source_owner', e.target.value === '' ? null : Number(e.target.value))}
+                          className="mt-1 text-sm lg:text-base h-10 lg:h-11 border border-gray-500 rounded-md text-black"
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <Label className="text-sm lg:text-base text-black font-medium">Type Model</Label>
+                        <Input
+                          placeholder="Type Model"
+                          type="number"
+                          value={camera.type_model ?? ''}
+                          onChange={(e) => updateCameraField(camera.id, 'type_model', e.target.value === '' ? null : Number(e.target.value))}
+                          className="mt-1 text-sm lg:text-base h-10 lg:h-11 border border-gray-500 rounded-md text-black"
+                        />
                       </div>
                     </div>
 
@@ -271,19 +316,21 @@ const CameraSettings = () => {
             </p>
           ) : (
             <div className="rounded-md border overflow-hidden min-w-0 overflow-x-auto">
-              <Table className="text-base lg:text-lg w-full min-w-[600px]">
+              <Table className="text-base lg:text-lg w-full min-w-[900px]">
                 <TableHeader>
                   <TableRow>
                     <TableHead className={`w-14 text-center text-white ${thClass}`}>ID</TableHead>
                     <TableHead className={`text-white ${thClass}`}>{t('settings.cameraName')}</TableHead>
                     <TableHead className={`text-white ${thClass}`}>{t('settings.rtspUrl')}</TableHead>
                     <TableHead className={`text-white ${thClass}`}>{t('settings.area')}</TableHead>
-                    <TableHead className={`text-white ${thClass}`}>{t('settings.status')}</TableHead>
+                    <TableHead className={`text-white ${thClass}`}>Area Name</TableHead>
+                    <TableHead className={`text-white text-center ${thClass}`}>Node ID</TableHead>
+                    <TableHead className={`text-white text-center ${thClass}`}>Source Owner</TableHead>
+                    <TableHead className={`text-white text-center ${thClass}`}>Type Model</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {cameras.map((camera, index) => {
-                    const isConnected = !!camera.camera_path && validateRTSPUrl(camera.camera_path);
                     return (
                       <TableRow key={camera.id}>
                         <TableCell className={`text-center font-medium ${tdClass}`}>{index + 1}</TableCell>
@@ -298,15 +345,13 @@ const CameraSettings = () => {
                           </code>
                         </TableCell>
                         <TableCell className={tdClass}>{camera.area}</TableCell>
-                        <TableCell className={tdClass}>
-                          <div className="flex items-center gap-1.5">
-                            <div
-                              className={`w-3 h-3 rounded-full ${healthCheckStatus.find(h => h.camera_id === camera.camera_id)?.status === 'online' ? 'bg-green-500' : 'bg-red-500'}`}
-                            />
-                            <span className={`text-sm font-medium ${healthCheckStatus.find(h => h.camera_id === camera.camera_id)?.status === 'online' ? 'text-green-600' : 'text-red-600'}`}>
-                              {healthCheckStatus.find(h => h.camera_id === camera.camera_id)?.status === 'online' ? t('settings.active') : t('settings.inactive')}
-                            </span>
-                          </div>
+                        <TableCell className={tdClass}>{camera.area_name || '—'}</TableCell>
+                        <TableCell className={`text-center ${tdClass}`}>{camera.node_id || '—'}</TableCell>
+                        <TableCell className={`text-center ${tdClass}`}>
+                          {camera.source_owner != null ? camera.source_owner : '—'}
+                        </TableCell>
+                        <TableCell className={`text-center ${tdClass}`}>
+                          {camera.type_model != null ? camera.type_model : '—'}
                         </TableCell>
                       </TableRow>
                     );

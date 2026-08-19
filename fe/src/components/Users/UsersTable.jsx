@@ -24,6 +24,8 @@ export default function UsersTable({ users, onDelete, onEdit }) {
             <TableHead className={thClass}>ID</TableHead>
             <TableHead className={thClass}>{t('users.createdAt')}</TableHead>
             <TableHead className={thClass}>{t('users.username')}</TableHead>
+            <TableHead className={thClass}>{t('users.area') || 'Area'}</TableHead>
+            <TableHead className={thClass}>{t('users.group') || 'Group'}</TableHead>
             <TableHead className={thClass}>{t('users.status')}</TableHead>
             <TableHead className={thClass}>{t('users.role')}</TableHead>
             <TableHead className={thClass}>{t('users.actions')}</TableHead>
@@ -35,6 +37,8 @@ export default function UsersTable({ users, onDelete, onEdit }) {
               <TableCell className={tdClass}>{user.id}</TableCell>
               <TableCell className={tdClass}>{formatVNTime(user.created_at)}</TableCell>
               <TableCell className={tdClass}>{user.name}</TableCell>
+              <TableCell className={tdClass}>{user.area_id ?? 0}</TableCell>
+              <TableCell className={tdClass}>{user.group_id ?? 0}</TableCell>
               <TableCell className={tdClass}>{user.is_active ? t('users.active') : t('users.inactive')}</TableCell>
               <TableCell className={tdClass}>
                 {user.roles.map(role => (

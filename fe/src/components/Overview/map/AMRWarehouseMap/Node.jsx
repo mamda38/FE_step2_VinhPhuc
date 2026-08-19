@@ -3,49 +3,46 @@ import { useTranslation } from 'react-i18next';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
-// Icon supply/return: kích thước gốc 32x32
-const createSupplyPointIcon = (isLocked = false) => {
-  const lockIcon = isLocked ? '🔒' : '📦';
-  const svg = `
-    <svg width="32" height="32" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
-      <defs>
-        <filter id="shadow" x="-50%" y="-50%" width="200%" height="200%">
-          <feDropShadow dx="2" dy="2" stdDeviation="2" flood-color="rgba(0,0,0,0.3)"/>
-        </filter>
-      </defs>
-      <text x="16" y="20" text-anchor="middle" font-size="12" fill="white">${lockIcon}</text>
-    </svg>
-  `;
+/**
+ * Tạo icon SVG cho điểm cấp / điểm trả.
+ * - shelf = null  : emoji to, nền trong suốt, opacity 100%
+ * - shelf = 'Empty': emoji mờ (opacity 38%)
+ * - shelf = khác  : emoji sáng 100%
+ * Không viền, không badge.
+ */
+const buildNodeIcon = (emoji, shelf, W = 48) => {
+  const isEmpty = shelf === 'Empty';
+  const opacity = isEmpty ? 0.38 : 1;
+  const cx = W / 2;
+  const cy = W / 2;
+
+  const svg = `<svg width="${W}" height="${W}" viewBox="0 0 ${W} ${W}"
+  xmlns="http://www.w3.org/2000/svg" opacity="${opacity}">
+  <text x="${cx}" y="${cy + W * 0.23}" text-anchor="middle"
+        font-size="${Math.round(W * 0.70)}" dominant-baseline="auto">${emoji}</text>
+</svg>`;
   return `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`;
 };
 
-const createReturnPointIcon = (isLocked = false) => {
-  const lockIcon = isLocked ? '🔒' : '↩️';
-  const svg = `
-    <svg width="32" height="32" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
-      <defs>
-        <filter id="shadow" x="-50%" y="-50%" width="200%" height="200%">
-          <feDropShadow dx="2" dy="2" stdDeviation="2" flood-color="rgba(0,0,0,0.3)"/>
-        </filter>
-      </defs>
-      <text x="16" y="20" text-anchor="middle" font-size="12" fill="white">${lockIcon}</text>
-    </svg>
-  `;
-  return `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`;
-};
+// enable: true/null = icon bình thường | false = khoá
+const createSupplyPointIcon = (enable, shelf, W) =>
+  buildNodeIcon(enable === false ? '🔒' : '📦', shelf, W);
 
-// Kích thước icon node theo zoom (kích thước gốc base 32)
-const getNodeIconSizeByZoom = (zoom, base = 32, min = 32, max = 64) =>
+const createReturnPointIcon = (enable, shelf, W) =>
+  buildNodeIcon(enable === false ? '🔒' : '↩️', shelf, W);
+
+// Kích thước icon node theo zoom — base to hơn, min 44px
+const getNodeIconSizeByZoom = (zoom, base = 44, min = 44, max = 80) =>
   Math.max(min, Math.min(max, Math.round(base * Math.pow(2, zoom))));
 
 const NodeComponent = ({ 
   mapInstance, 
   mapData, 
-  nodeStatus = {}, 
   onNodeClick,
   showNodes = true,
   nodeFilter = '',
-  mapZoom = 0
+  mapZoom = 0,
+  positionStatus = {},
 }) => {
   const { t } = useTranslation();
   const nodesLayerRef = useRef(null);
@@ -75,8 +72,7 @@ const NodeComponent = ({
         // Determine node type and create appropriate icon
         let nodeIcon;
         let nodeType = 'unknown';
-        let isLocked = false;
-        let derivedId = null; // always derive id for DiemC/T so key is not required
+        let derivedId = null;
 
         // Guard: must have coordinates
         if (node == null || typeof node.x === 'undefined' || typeof node.y === 'undefined') {
@@ -92,69 +88,45 @@ const NodeComponent = ({
           if (!nameMatch && !keyMatch) return;
         }
 
+        // Tra cứu SCM position status theo node.key — nguồn duy nhất cho icon
+        const scmPos = positionStatus[String(node.key)] ?? null;
+        const shelf = scmPos?.shelf ?? null;
+        const enable = scmPos?.enable ?? null; // null = không có data SCM
+
+        const makeIcon = (iconUrl, className) => L.icon({
+          iconUrl,
+          iconSize: [nodeIconSize, nodeIconSize],
+          iconAnchor: [nodeIconAnchor, nodeIconAnchor],
+          popupAnchor: [0, -nodeIconAnchor],
+          className,
+        });
+
         // Check if it's a supply point (điểm cấp): theo name DiemC hoặc node.type === 1
         if (typeof node.name === 'string' && /^DiemC\d+$/i.test(node.name.trim())) {
-          const nodeId = parseInt(node.name.replace(/DiemC/i, ''));
-          derivedId = nodeId;
-          isLocked = nodeStatus[nodeId]?.lock || false;
-          nodeIcon = L.icon({
-            iconUrl: createSupplyPointIcon(isLocked),
-            iconSize: [nodeIconSize, nodeIconSize],
-            iconAnchor: [nodeIconAnchor, nodeIconAnchor],
-            popupAnchor: [0, -nodeIconAnchor],
-            className: 'supply-point-icon'
-          });
+          derivedId = parseInt(node.name.replace(/DiemC/i, ''));
+          nodeIcon = makeIcon(createSupplyPointIcon(enable, shelf, nodeIconSize), 'supply-point-icon');
           nodeType = 'supply';
         }
         // Check if it's a return point (điểm trả): theo name DiemT hoặc name chứa "XT"
         else if (typeof node.name === 'string' && /^DiemT\d+$/i.test(node.name.trim())) {
-          const nodeId = parseInt(node.name.replace(/DiemT/i, ''));
-          derivedId = nodeId;
-          isLocked = nodeStatus[nodeId]?.lock || false;
-          nodeIcon = L.icon({
-            iconUrl: createReturnPointIcon(isLocked),
-            iconSize: [nodeIconSize, nodeIconSize],
-            iconAnchor: [nodeIconAnchor, nodeIconAnchor],
-            popupAnchor: [0, -nodeIconAnchor],
-            className: 'return-point-icon'
-          });
+          derivedId = parseInt(node.name.replace(/DiemT/i, ''));
+          nodeIcon = makeIcon(createReturnPointIcon(enable, shelf, nodeIconSize), 'return-point-icon');
           nodeType = 'return';
         }
         else if (typeof node.name === 'string' && node.name.toUpperCase().includes('XT')) {
           derivedId = node.key ?? node.id ?? index;
-          isLocked = nodeStatus[derivedId]?.lock || false;
-          nodeIcon = L.icon({
-            iconUrl: createReturnPointIcon(isLocked),
-            iconSize: [nodeIconSize, nodeIconSize],
-            iconAnchor: [nodeIconAnchor, nodeIconAnchor],
-            popupAnchor: [0, -nodeIconAnchor],
-            className: 'return-point-icon'
-          });
+          nodeIcon = makeIcon(createReturnPointIcon(enable, shelf, nodeIconSize), 'return-point-icon');
           nodeType = 'return';
         }
-        // Theo node.type: 1 = supply, 2 = return (khi không match name DiemC/DiemT)
+        // Theo node.type: 1 = supply, 2 = return
         else if (Number(node.type) === 1) {
           derivedId = node.key ?? node.id ?? index;
-          isLocked = nodeStatus[derivedId]?.lock || false;
-          nodeIcon = L.icon({
-            iconUrl: createSupplyPointIcon(isLocked),
-            iconSize: [nodeIconSize, nodeIconSize],
-            iconAnchor: [nodeIconAnchor, nodeIconAnchor],
-            popupAnchor: [0, -nodeIconAnchor],
-            className: 'supply-point-icon'
-          });
+          nodeIcon = makeIcon(createSupplyPointIcon(enable, shelf, nodeIconSize), 'supply-point-icon');
           nodeType = 'supply';
         }
         else if (Number(node.type) === 2) {
           derivedId = node.key ?? node.id ?? index;
-          isLocked = nodeStatus[derivedId]?.lock || false;
-          nodeIcon = L.icon({
-            iconUrl: createReturnPointIcon(isLocked),
-            iconSize: [nodeIconSize, nodeIconSize],
-            iconAnchor: [nodeIconAnchor, nodeIconAnchor],
-            popupAnchor: [0, -nodeIconAnchor],
-            className: 'return-point-icon'
-          });
+          nodeIcon = makeIcon(createReturnPointIcon(enable, shelf, nodeIconSize), 'return-point-icon');
           nodeType = 'return';
         }
 
@@ -166,32 +138,49 @@ const NodeComponent = ({
         // Create marker
         const marker = L.marker([node.y, node.x], { icon: nodeIcon });
 
-        // Create tooltip content
-        const typeLabel = nodeType === 'supply' ? t('map.nodeTypeSupply') : nodeType === 'return' ? t('map.nodeTypeReturn') : t('map.nodeTypeNormal');
-        const statusText = isLocked ? t('map.statusLocked') : t('map.statusUnlocked');
+        // Tooltip — chỉ dùng data từ SCM API
+        const typeLabel = nodeType === 'supply' ? t('map.nodeTypeSupply') : t('map.nodeTypeReturn');
+
+        // Màu border theo SCM data
+        const borderColor = enable === false
+          ? '#ff6b6b'
+          : shelf === 'Empty'
+            ? '#555'
+            : scmPos
+              ? '#52c41a'
+              : (nodeType === 'supply' ? '#52c41a' : '#ff4d4f');
+
+        const scmRows = scmPos ? `
+          <div style="margin-top:5px; padding-top:5px; border-top:1px solid rgba(255,255,255,0.15);">
+            <div style="font-size:11px; display:flex; justify-content:space-between; margin-bottom:2px;">
+              <span style="color:#aaa;">${t('map.scmShelf')}:</span>
+              <span style="color:${shelf === 'Empty' ? '#ff4d4f' : '#52c41a'}; font-weight:600;">${scmPos.shelf ?? '—'}</span>
+            </div>
+            <div style="font-size:11px; display:flex; justify-content:space-between; margin-bottom:2px;">
+              <span style="color:#aaa;">${t('map.scmState')}:</span>
+              <span style="color:#fff;">${scmPos.state ?? '—'}</span>
+            </div>
+            <div style="font-size:11px; display:flex; justify-content:space-between;">
+              <span style="color:#aaa;">${t('map.scmEnable')}:</span>
+              <span style="color:${enable ? '#52c41a' : '#ff4d4f'};">${enable ? t('map.boolYes') : t('map.boolNo')}</span>
+            </div>
+          </div>` : '';
+
         const tooltipContent = `
           <div style="
-            background: rgba(0, 0, 0, 0.9);
-            color: white;
-            padding: 8px 12px;
-            border-radius: 6px;
-            font-size: 13px;
-            font-weight: 500;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.3);
-            border: 1px solid ${isLocked ? '#ff6b6b' : (nodeType === 'supply' ? '#52c41a' : '#ff4d4f')};
-            min-width: 120px;
-          ">
-            <div style="margin-bottom: 4px; font-weight: 600; display: flex; align-items: center; gap: 6px;">
-              <span style="width: 8px; height: 8px; border-radius: 50%; background: ${isLocked ? '#ff6b6b' : (nodeType === 'supply' ? '#52c41a' : '#ff4d4f')}; display: inline-block;"></span>
+            background: rgba(0,0,0,0.9); color:white; padding:8px 12px;
+            border-radius:6px; font-size:13px; font-weight:500;
+            box-shadow:0 2px 8px rgba(0,0,0,0.3);
+            border:1px solid ${borderColor}; min-width:150px;">
+            <div style="margin-bottom:4px; font-weight:600; display:flex; align-items:center; gap:6px;">
+              <span style="width:8px; height:8px; border-radius:50%; background:${borderColor}; display:inline-block;"></span>
               ${node.name || `Node ${node.key || 'Unknown'}`}
             </div>
-            <div style="font-size: 11px; opacity: 0.9; margin-bottom: 2px;">
+            <div style="font-size:11px; opacity:0.9; margin-bottom:2px;">
               ${t('map.nodeTypeLabel')} ${typeLabel}
             </div>
-            <div style="font-size: 11px; opacity: 0.8;">
-              ${t('map.statusLabel')} ${statusText}
-            </div>
-            <div style="font-size: 10px; opacity: 0.7; margin-top: 4px;">
+            ${scmRows}
+            <div style="font-size:10px; opacity:0.7; margin-top:4px;">
               ${t('map.clickForDetails')}
             </div>
           </div>
@@ -212,8 +201,8 @@ const NodeComponent = ({
             name: node.name,
             type: nodeType,
             position: { x: node.x, y: node.y },
-            isLocked: isLocked,
-            nodeData: node
+            nodeData: node,
+            scmData: scmPos ?? null,
           };
 
           console.log('Node clicked:', nodeInfo);
@@ -271,7 +260,7 @@ const NodeComponent = ({
       }
       markersRef.current = {};
     };
-  }, [mapInstance, mapData, nodeStatus, onNodeClick, showNodes, nodeFilter, mapZoom, t]);
+  }, [mapInstance, mapData, onNodeClick, showNodes, nodeFilter, mapZoom, t, positionStatus]);
 
   return null; // This component doesn't render anything visible
 };

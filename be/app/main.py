@@ -15,6 +15,7 @@ import asyncio
 from app.core.config import settings
 from app.api import auth, users, permissions, agv_dashboard, websocket, node, roles, area, caller, notification, camera, task_status, monitor, route, agv_websocket, vhl_api
 from app.core.database import connect_to_mongo, close_mongo_connection
+from app.core.redis import connect_to_redis, close_redis_connection
 from app.scheduler.agv_scheduler import start_scheduler as start_agv_scheduler, shutdown_scheduler as shutdown_agv_scheduler
 from app.scheduler.clean_up_scheduler import start_scheduler as start_cleanup_scheduler, shutdown_scheduler as shutdown_cleanup_scheduler
 from app.routers.parts_summary import router as parts_router
@@ -32,6 +33,8 @@ from app.services.task_service import task_service
 from app.services.websocket_service import manager as websocket_manager
 from app.services.modbusTCP_service import modbus_device_manager
 from app.services.VHL_service import vhl_service
+from app.services.realtime_event_bridge import realtime_event_bridge
+from app.services.nearest_manager import nearest_manager
 
 logger = setup_logger("camera_ai_app", "INFO", "app")
 
@@ -41,6 +44,11 @@ async def lifespan(app: FastAPI):
     # Startup
     logger.info("Starting CameraAI Backend...")
     await connect_to_mongo(settings.mongo_url, settings.mongo_db)
+    await connect_to_redis()
+    await nearest_manager.start()
+    logger.info("Nearest manager started")
+    await realtime_event_bridge.start()
+    logger.info("Realtime event bridge started")
     
     # Khởi tạo default permissions và roles (nếu chưa có)
     try:
@@ -55,9 +63,12 @@ async def lifespan(app: FastAPI):
         logger.error(f"Error initializing default permissions/roles: {e}")
     
     # Khởi động scheduler
-    start_agv_scheduler()
-    start_cleanup_scheduler()
-    logger.info("Schedulers started")
+    if settings.app_scheduler_enabled:
+        start_agv_scheduler()
+        start_cleanup_scheduler()
+        logger.info("Schedulers started")
+    else:
+        logger.info("APScheduler disabled by APP_SCHEDULER_ENABLED")
     await notification_service.start()
     logger.info("Notification service started")
     await task_service.start()
@@ -88,6 +99,8 @@ async def lifespan(app: FastAPI):
     # 2. Đóng tất cả WebSocket connections
     await websocket_manager.disconnect_all()
     logger.info("All WebSocket connections closed")
+    await realtime_event_bridge.stop()
+    logger.info("Realtime event bridge stopped")
     
     # 3. Dừng các background services (notification và task service)
     await notification_service.stop()
@@ -97,15 +110,20 @@ async def lifespan(app: FastAPI):
 
     await modbus_device_manager.stop()
     logger.info("Modbus device manager stopped")
+    await nearest_manager.stop()
+    logger.info("Nearest manager stopped")
     await vhl_service.stop()
     logger.info("VHL service stopped")
     
     # 4. Dừng scheduler (đợi jobs đang chạy hoàn thành với timeout)
-    shutdown_agv_scheduler()
-    shutdown_cleanup_scheduler()
-    logger.info("Schedulers stopped")
+    if settings.app_scheduler_enabled:
+        shutdown_agv_scheduler()
+        shutdown_cleanup_scheduler()
+        logger.info("Schedulers stopped")
     
-    # 5. Đóng database connection cuối cùng
+    # 5. Đóng database/cache connections cuối cùng
+    await close_redis_connection()
+    logger.info("Redis connection closed")
     await close_mongo_connection()
     logger.info("MongoDB connection closed")
     

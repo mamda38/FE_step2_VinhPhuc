@@ -1,0 +1,73 @@
+services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+
+  backend:
+    build:
+      context: ./be
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8000:8000"
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      APP_SCHEDULER_ENABLED: "false"
+    depends_on:
+      - redis
+
+  celery-worker-ingestion:
+    build:
+      context: ./be
+    command: celery -A app.core.celery_app.celery_app worker --loglevel=INFO --queues=ingestion --concurrency=2
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      APP_SCHEDULER_ENABLED: "false"
+    depends_on:
+      - redis
+
+  celery-worker-analytics:
+    build:
+      context: ./be
+    command: celery -A app.core.celery_app.celery_app worker --loglevel=INFO --queues=analytics --concurrency=1
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      APP_SCHEDULER_ENABLED: "false"
+    depends_on:
+      - redis
+
+  celery-worker-dashboard:
+    build:
+      context: ./be
+    command: celery -A app.core.celery_app.celery_app worker --loglevel=INFO --queues=dashboard --concurrency=4
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      APP_SCHEDULER_ENABLED: "false"
+    depends_on:
+      - redis
+
+  celery-beat:
+    build:
+      context: ./be
+    command: celery -A app.core.celery_app.celery_app beat --loglevel=INFO
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      APP_SCHEDULER_ENABLED: "false"
+    depends_on:
+      - redis
+
+volumes:
+  redis-data:

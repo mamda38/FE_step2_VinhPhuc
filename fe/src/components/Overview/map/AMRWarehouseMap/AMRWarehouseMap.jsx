@@ -5,13 +5,15 @@ import LeafletMap from '@/components/Overview/map/AMRWarehouseMap/Map.jsx';
 import useZipImport from '@/hooks/MapDashboard/useZipImport';
 import useLeafletMapControls from '@/hooks/MapDashboard/useMapControl';
 import useAGVWebSocket from '@/hooks/MapDashboard/useAGVWebsocket';
-import CameraViewer from '@/components/Overview/map/camera/CameraViewer.jsx';
+import CameraDetailsModal from '@/components/Overview/map/camera/CameraDetailsModal.jsx';
 import MapFilters from '@/components/Overview/map/AMRWarehouseMap/MapFilters';
 import NodeDetailsModal from '@/components/Overview/map/AMRWarehouseMap/NodeDetailsModal';
-import SwitchButton from '@/components/Overview/map/AMRWarehouseMap/SwitchButton';
+import AIControlButtons from '@/components/Overview/map/AMRWarehouseMap/SwitchButton';
 import { useArea } from '@/contexts/AreaContext';
 import { getMapFromBackend } from '@/services/mapService';
 import { useTranslation } from 'react-i18next';
+import { usePositionStatus } from '@/hooks/MapDashboard/usePositionStatus';
+import { useCameraState } from '@/hooks/MapDashboard/useCameraState';
 import { Upload } from 'lucide-react';
 const { Title } = Typography;
 
@@ -45,6 +47,8 @@ const AMRWarehouseMap = ({ fullScreen = false }) => {
   const { loading: zipLoading, error: zipError, zipFileName, handleZipImport, saveToBackendLoading, saveToBackendError } = useZipImport();
   const { handleMapReady } = useLeafletMapControls();
   const { isConnected, agvData, error: wsError } = useAGVWebSocket(currAreaId);
+  const { positionStatus, refetch: refetchPositionStatus, optimisticUpdate } = usePositionStatus(currAreaId);
+  const { cameraState, refetch: refetchCameraState, optimisticUpdate: optimisticUpdateCamera } = useCameraState(currAreaId);
   const mapFileInputRef = useRef(null);
   /** Queue waypoint: mỗi payload WS append vào đây; effect buffer lấy ra 2 phần tử cuối (list trước + list hiện tại) truyền xuống Map. */
   const waypointQueueRef = useRef([]);
@@ -169,6 +173,7 @@ const AMRWarehouseMap = ({ fullScreen = false }) => {
 
   const handleToggleLock = (nodeId) => {
     console.log('Toggle lock for node:', nodeId);
+    refetchPositionStatus(); // re-fetch SCM status sau khi toggle enable
     setSelectedNode(null);
   };
 
@@ -224,7 +229,7 @@ const AMRWarehouseMap = ({ fullScreen = false }) => {
             <Upload size={18} />
             {zipLoading || saveToBackendLoading ? t('map.processing') : t('map.uploadMap')}
           </button>
-          <SwitchButton/>
+          <AIControlButtons />
         </div>
       </div>
       {(zipError || saveToBackendError) && (
@@ -304,14 +309,30 @@ const AMRWarehouseMap = ({ fullScreen = false }) => {
               cameraFilter={cameraFilter}
               nodeFilter={nodeFilter}
               mapHeight={fullScreen ? '100%' : undefined}
+              positionStatus={positionStatus}
+              cameraState={cameraState}
             />
         )}
-        {selectedCamera && <CameraViewer cameraData={selectedCamera} onClose={() => setSelectedCamera(null)} />}
-        <NodeDetailsModal
-          selectedNode={selectedNode}
-          onClose={() => setSelectedNode(null)}
-          onToggleLock={handleToggleLock}
-        />
+        {selectedCamera && (
+          <CameraDetailsModal
+            key={selectedCamera.cameraIndex}
+            selectedCamera={selectedCamera}
+            onClose={() => setSelectedCamera(null)}
+            onRefetch={refetchCameraState}
+            onOptimisticUpdate={optimisticUpdateCamera}
+            areaId={currAreaId}
+          />
+        )}
+        {selectedNode && (
+          <NodeDetailsModal
+            key={selectedNode.id}
+            selectedNode={selectedNode}
+            onClose={() => setSelectedNode(null)}
+            onToggleLock={handleToggleLock}
+            onRefetch={refetchPositionStatus}
+            onOptimisticUpdate={optimisticUpdate}
+          />
+        )}
       </div>
     </div>
   );

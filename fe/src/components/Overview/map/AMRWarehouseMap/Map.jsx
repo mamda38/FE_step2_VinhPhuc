@@ -6,7 +6,6 @@ import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
 import markerIcon from 'leaflet/dist/images/marker-icon.png';
 import markerShadow from 'leaflet/dist/images/marker-shadow.png';
 import Camera from '../camera/Camera';
-import { getCamerasByArea } from '@/services/camera-settings';
 import { useArea } from "@/contexts/AreaContext";
 import NodeComponent from './Node';
 
@@ -223,12 +222,11 @@ const LeafletMap = ({
   cameraFilter,
   nodeFilter,
   mapHeight,
+  positionStatus = {},
+  cameraState = {},
 }) => {
   const { t } = useTranslation();
-  const [cameraStatus, setCameraStatus] = useState({});
-  const [nodeStatus, setNodeStatus] = useState({});
   const { currAreaId } = useArea();
-  const [camerasData, setCamerasData] = useState([]);
   const mapRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const [mapInstanceState, setMapInstanceState] = useState(null);
@@ -301,26 +299,6 @@ const LeafletMap = ({
     }
   }, [mapData]);
 
-  // ✅ useEffect để fetch camera data từ database
-  useEffect(() => {
-    const fetchCamerasData = async () => {
-      if (!currAreaId) {
-        console.log('⚠️ No currentAreaId provided, skipping camera fetch');
-        setCamerasData([]);
-        return;
-      }
-
-      try {
-        const cameras = await getCamerasByArea(currAreaId);
-        setCamerasData(cameras || []);
-      } catch (error) {
-        console.error('❌ Error fetching cameras data:', error);
-        setCamerasData([]);
-      }
-    };
-
-    fetchCamerasData();
-  }, [currAreaId]); // Re-fetch khi area thay đổi
 
   // Draw paths
   useEffect(() => {
@@ -399,23 +377,6 @@ const LeafletMap = ({
 
   // Camera layer moved into Camera component
 
-  // Handle node click events
-  const handleNodeClick = (nodeInfo) => {
-    
-    // Update node status (example: toggle lock status)
-    setNodeStatus(prev => ({
-      ...prev,
-      [nodeInfo.id]: {
-        ...prev[nodeInfo.id],
-        lock: !prev[nodeInfo.id]?.lock
-      }
-    }));
-
-    // Call parent callback if provided
-    if (onNodeClick) {
-      onNodeClick(nodeInfo);
-    }
-  };
   // Draw charge stations
   useEffect(() => {
     if (!mapInstanceRef.current || !mapData || !showChargeStations) {
@@ -695,36 +656,25 @@ const LeafletMap = ({
         />
       {/* Camera layer với error boundary */}
       <CameraErrorBoundary>
-        {(() => {
-          const ready = !!mapInstanceState;
-          return (
-            <Camera 
-              mapInstance={mapInstanceState}
-              mapData={mapData}
-              showCameras={showCameras}
-              onCameraClick={onCameraClick}
-              cameraStatus={cameraStatus}
-              camerasData={camerasData}
-              focusCamera={cameraFilter}
-            />
-          );
-        })()}
+        <Camera 
+          mapInstance={mapInstanceState}
+          mapData={mapData}
+          showCameras={showCameras}
+          onCameraClick={onCameraClick}
+          cameraState={cameraState}
+          focusCamera={cameraFilter}
+        />
       </CameraErrorBoundary>
       {/* NodeComponent for handling supply/return points */}
-      {(() => {
-        const ready = !!mapInstanceState;
-        return (
-          <NodeComponent 
-            mapInstance={mapInstanceState}
-            mapData={mapData}
-            nodeStatus={nodeStatus}
-            onNodeClick={handleNodeClick}
-            showNodes={showNodes}
-            nodeFilter={nodeFilter}
-            mapZoom={mapZoom}
-          />
-        );
-      })()}
+      <NodeComponent 
+        mapInstance={mapInstanceState}
+        mapData={mapData}
+        onNodeClick={onNodeClick}
+        showNodes={showNodes}
+        nodeFilter={nodeFilter}
+        mapZoom={mapZoom}
+        positionStatus={positionStatus}
+      />
     </>
   );
 };

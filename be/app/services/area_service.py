@@ -1,11 +1,52 @@
 from app.core.database import get_collection
+from app.core.cache import (
+    cache_delete,
+    cache_delete_pattern,
+    cache_get,
+    cache_set,
+    make_cache_key,
+    make_cache_pattern,
+)
 from app.schemas.area import AreaCreate, AreaOut, AreaUpdate
+from app.services.nearest_manager import nearest_manager
 from shared.logging import get_logger
 from typing import List, Optional
 from datetime import datetime
 from bson import ObjectId
 
 logger = get_logger("camera_ai_app")
+
+AREA_CACHE_TTL = 60 * 30
+AREA_RELATION_CACHE_TTL = 60 * 5
+MAP_CACHE_TTL = 60 * 60
+AREA_CACHE_NAMESPACE = "area"
+MAP_CACHE_NAMESPACE = "map"
+
+
+def _area_cache_key(*parts) -> str:
+    return make_cache_key(AREA_CACHE_NAMESPACE, *parts)
+
+
+def _area_cache_pattern(*parts) -> str:
+    return make_cache_pattern(AREA_CACHE_NAMESPACE, *parts)
+
+
+def _map_cache_key(*parts) -> str:
+    return make_cache_key(MAP_CACHE_NAMESPACE, *parts)
+
+
+async def _invalidate_area_list_cache():
+    await cache_delete_pattern(_area_cache_pattern("list", "*"))
+    await cache_delete_pattern(_area_cache_pattern("creator", "*"))
+
+
+async def _invalidate_area_cache(area_id: Optional[str] = None, area_number: Optional[int] = None):
+    if area_id:
+        await cache_delete(_area_cache_key("id", area_id))
+    if area_number is not None:
+        await cache_delete(_area_cache_key(area_number, "has_cameras"))
+        await cache_delete(_area_cache_key(area_number, "camera_count"))
+    await _invalidate_area_list_cache()
 
 async def create_area(area_in: AreaCreate, created_by: str) -> AreaOut:
     """Tạo area mới"""
@@ -36,31 +77,48 @@ async def create_area(area_in: AreaCreate, created_by: str) -> AreaOut:
     
     # Lấy area vừa tạo để trả về
     created_area = await areas.find_one({"_id": result.inserted_id})
-    return AreaOut(**created_area, id=str(created_area["_id"]))
+    area_out = AreaOut(**created_area, id=str(created_area["_id"]))
+    await _invalidate_area_list_cache()
+    await cache_set(_area_cache_key("id", area_out.id), area_out, AREA_CACHE_TTL)
+    return area_out
 
 async def get_area(area_id: str) -> Optional[AreaOut]:
     """Lấy area theo MongoDB ID"""
-    areas = get_collection("areas")
-    
     if not ObjectId.is_valid(area_id):
         logger.warning(f"Invalid area ID format: {area_id}")
         return None
+
+    cache_key = _area_cache_key("id", area_id)
+    cached_area = await cache_get(cache_key)
+    if cached_area is not None:
+        return AreaOut(**cached_area)
+    
+    areas = get_collection("areas")
     
     area = await areas.find_one({"_id": ObjectId(area_id)})
     if not area:
         logger.warning(f"Area not found: {area_id}")
         return None
     
-    return AreaOut(**area, id=str(area["_id"]))
+    area_out = AreaOut(**area, id=str(area["_id"]))
+    await cache_set(cache_key, area_out, AREA_CACHE_TTL)
+    return area_out
 
 async def get_areas(skip: int = 0, limit: int = 100) -> List[AreaOut]:
     """Lấy danh sách tất cả areas"""
+    cache_key = _area_cache_key("list", "skip", skip, "limit", limit)
+    cached_areas = await cache_get(cache_key)
+    if cached_areas is not None:
+        return [AreaOut(**area) for area in cached_areas]
+
     areas = get_collection("areas")
     
     cursor = areas.find().skip(skip).limit(limit)
     area_list = await cursor.to_list(length=limit)
     
-    return [AreaOut(**area, id=str(area["_id"])) for area in area_list]
+    result = [AreaOut(**area, id=str(area["_id"])) for area in area_list]
+    await cache_set(cache_key, result, AREA_CACHE_TTL)
+    return result
 
 async def update_area(area_id: str, area_update: AreaUpdate) -> Optional[AreaOut]:
     """Cập nhật area"""
@@ -134,12 +192,19 @@ async def update_area(area_id: str, area_update: AreaUpdate) -> Optional[AreaOut
     
     # Lấy area đã cập nhật để trả về
     updated_area = await areas.find_one({"_id": ObjectId(area_id)})
-    return AreaOut(**updated_area, id=str(updated_area["_id"]))
+    area_out = AreaOut(**updated_area, id=str(updated_area["_id"]))
+    await _invalidate_area_cache(
+        area_id=area_id,
+        area_number=existing_area.get("area_id"),
+    )
+    if updated_area.get("area_id") != existing_area.get("area_id"):
+        await _invalidate_area_cache(area_number=updated_area.get("area_id"))
+    await cache_set(_area_cache_key("id", area_out.id), area_out, AREA_CACHE_TTL)
+    return area_out
 
 async def delete_area(area_id: str) -> bool:
     """Xóa area và tất cả nodes trong area đó"""
     areas = get_collection("areas")
-    nodes = get_collection("nodes")
     
     if not ObjectId.is_valid(area_id):
         logger.warning(f"Invalid area ID format: {area_id}")
@@ -152,6 +217,7 @@ async def delete_area(area_id: str) -> bool:
         return False
     
     area_name = area["area_name"]
+    area_number = area.get("area_id")
     
     # Xóa area (không còn xóa nodes vì nodes không còn map với area)
     area_result = await areas.delete_one({"_id": ObjectId(area_id)})
@@ -161,38 +227,67 @@ async def delete_area(area_id: str) -> bool:
         return False
     
     logger.info(f"Area '{area_name}' deleted successfully")
+    await _invalidate_area_cache(area_id=area_id, area_number=area_number)
     return True
 
 async def get_areas_by_creator(created_by: str) -> List[AreaOut]:
     """Lấy danh sách areas theo người tạo"""
+    cache_key = _area_cache_key("creator", created_by)
+    cached_areas = await cache_get(cache_key)
+    if cached_areas is not None:
+        return [AreaOut(**area) for area in cached_areas]
+
     areas = get_collection("areas")
     
     cursor = areas.find({"created_by": created_by})
     area_list = await cursor.to_list(length=None)
     
-    return [AreaOut(**area, id=str(area["_id"])) for area in area_list]
+    result = [AreaOut(**area, id=str(area["_id"])) for area in area_list]
+    await cache_set(cache_key, result, AREA_CACHE_TTL)
+    return result
 
 async def check_area_has_cameras(area_id: int) -> bool:
     """Kiểm tra xem area có đang được sử dụng bởi cameras không"""
+    cache_key = _area_cache_key(area_id, "has_cameras")
+    cached_value = await cache_get(cache_key)
+    if cached_value is not None:
+        return bool(cached_value)
+
     cameras = get_collection("cameras")
     
     camera_count = await cameras.count_documents({"area_id": area_id})
-    return camera_count > 0
+    result = camera_count > 0
+    await cache_set(cache_key, result, AREA_RELATION_CACHE_TTL)
+    return result
 
 async def get_area_camera_count(area_id: int) -> int:
     """Lấy số lượng cameras trong area"""
+    cache_key = _area_cache_key(area_id, "camera_count")
+    cached_value = await cache_get(cache_key)
+    if cached_value is not None:
+        return int(cached_value)
+
     cameras = get_collection("cameras")
     
-    return await cameras.count_documents({"area_id": area_id})
+    result = await cameras.count_documents({"area_id": area_id})
+    await cache_set(cache_key, result, AREA_RELATION_CACHE_TTL)
+    return result
 
 async def get_available_owners() -> List[str]:
     """Lấy danh sách các user có thể làm owner (từ users collection)"""
+    cache_key = _area_cache_key("available_owners")
+    cached_owners = await cache_get(cache_key)
+    if cached_owners is not None:
+        return cached_owners
+
     users = get_collection("users")
     
     cursor = users.find({"is_active": True}, {"username": 1})
     user_list = await cursor.to_list(length=None)
     
-    return [user["username"] for user in user_list]
+    result = [user["username"] for user in user_list]
+    await cache_set(cache_key, result, AREA_RELATION_CACHE_TTL)
+    return result
 
 async def save_map(map: dict, area_id: int):
     """Lưu map vào database - xóa map cũ nếu có và thêm map mới"""
@@ -216,11 +311,18 @@ async def save_map(map: dict, area_id: int):
     
     result = await maps.insert_one(payload)
     logger.info(f"Saved new map for area_id {area_id} (map_id: {result.inserted_id})")
-    
+    await cache_set(_map_cache_key("area", area_id), map, MAP_CACHE_TTL)
+    await nearest_manager.reload_area(area_id)
+
     return map
 
 async def get_map_by_area_id(area_id: int) -> Optional[dict]:
     """Lấy map theo area_id"""
+    cache_key = _map_cache_key("area", area_id)
+    cached_map = await cache_get(cache_key)
+    if cached_map is not None:
+        return cached_map
+
     maps = get_collection("maps")
 
     map_data = await maps.find_one({"area_id": area_id})
@@ -229,7 +331,9 @@ async def get_map_by_area_id(area_id: int) -> Optional[dict]:
         logger.warning(f"Map not found for area_id: {area_id}")
         return None
 
-    return map_data["data"]
+    result = map_data["data"]
+    await cache_set(cache_key, result, MAP_CACHE_TTL)
+    return result
 
 
 async def get_map_data_as_zip(area_id: Optional[int] = None):

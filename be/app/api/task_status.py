@@ -1,28 +1,17 @@
-from fastapi import APIRouter, Request, HTTPException, Query
-from app.services.task_service import filter_raw_task, get_tasks_from_db, get_task_details_by_total_duration_gt, get_task_details_by_order_id
-from app.services.websocket_service import manager
-import json
+from fastapi import APIRouter, Request, HTTPException, Query, status
+from app.services.task_service import get_tasks_from_db, get_task_details_by_total_duration_gt, get_task_details_by_order_id, analyze_start_target
+from app.tasks.ingestion import enqueue_task_status
 from shared.logging import get_logger
 
 router = APIRouter()
 logger = get_logger("camera_ai_app")
 
-@router.post("/task-status")
+@router.post("/task-status", status_code=status.HTTP_202_ACCEPTED)
 async def receive_task_status(request: Request):
     payload = await request.json()
-
-    data = await filter_raw_task(payload)
-
-    return {"status": "success", "data": data}
-
-    # if data["status"] == "success":
-    #     message = json.dumps(data["tasks"])
-    #     await manager.broadcast_to_group(data["tasks"]["group_id"], message)
-    #     await manager.broadcast_to_route(data["tasks"]["route_id"], message)
-    #     logger.info(f"Task successfully updated to group {data['tasks']['group_id']} and route {data['tasks']['route_id']}")
-    #     return {"status": "success", "message": f"Task successfully updated to group {data['tasks']['group_id']}"}
-    # else:
-    #     return {"status": "error", "message": "Failed to extract data by group id"}
+    task = enqueue_task_status(payload)
+    logger.info(f"Queued task-status task: {task.id}")
+    return {"status": "queued", "task_id": task.id}
 
 
 @router.get("/tasks")
@@ -79,4 +68,17 @@ async def get_task_details_long_duration(
         return {"success": True, **result}
     except Exception as e:
         logger.exception("get_task_details_long_duration error: %s", e)
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.get("/task-details/analyze-start-target")
+async def analyze_start_target_endpoint(
+    page: int = Query(1, ge=1, description="Trang"),
+    limit: int = Query(50, ge=1, le=1000, description="Số bản ghi mỗi trang"),
+    area_id: str | None = Query(None, description="Lọc theo area_id (để trống = tất cả khu vực)"),
+):
+    try:
+        result = await analyze_start_target(page=page, limit=limit, area_id=area_id)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.exception("analyze_start_target error: %s", e)
         raise HTTPException(status_code=500, detail=str(e))

@@ -63,6 +63,25 @@
   /* Các loại màu button */
   .neon-btn.green { border-color: #10b981; background: rgba(16, 187, 129, 0.2); }
   .neon-btn.green:hover { box-shadow: 0 0 20px rgba(16, 187, 129, 0.8); }
+  .neon-btn.green.neon-active {
+    background: rgba(16, 187, 129, 0.35);
+    box-shadow: 0 0 20px rgba(16, 187, 129, 0.8), 0 0 40px rgba(16, 187, 129, 0.4);
+    border-color: #10b981;
+    text-shadow: 0 0 8px rgba(16, 187, 129, 0.9);
+    transform: translateY(0);
+    cursor: default;
+  }
+  .neon-btn.red { border-color: #ef4444; background: rgba(239, 68, 68, 0.2); color: #fca5a5; text-shadow: 0 0 8px rgba(239, 68, 68, 0.7); }
+  .neon-btn.red::before { background: linear-gradient(90deg, transparent, rgba(239, 68, 68, 0.4), transparent); }
+  .neon-btn.red:hover { background: rgba(239, 68, 68, 0.35); box-shadow: 0 0 20px rgba(239, 68, 68, 0.8), 0 0 40px rgba(239, 68, 68, 0.4); border-color: #f87171; transform: translateY(-3px); }
+  .neon-btn.red.neon-active {
+    background: rgba(239, 68, 68, 0.35);
+    box-shadow: 0 0 20px rgba(239, 68, 68, 0.8), 0 0 40px rgba(239, 68, 68, 0.4);
+    border-color: #f87171;
+    text-shadow: 0 0 8px rgba(239, 68, 68, 0.9);
+    transform: translateY(0);
+    cursor: default;
+  }
   .neon-btn.purple { border-color: #8b5cf6; background: rgba(139, 92, 246, 0.2); }
   .neon-btn.purple:hover { box-shadow: 0 0 20px rgba(139, 92, 246, 0.8); }
   

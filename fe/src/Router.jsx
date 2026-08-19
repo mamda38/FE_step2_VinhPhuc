@@ -62,7 +62,7 @@ const routes = [
   },
   {
     path: "/maintain",
-    element: withPrivate(withAdminLayout(<Maintain />), ["admin", "operator"]),
+    element: withPrivate(withAdminLayout(<Maintain />), ["admin"]),
   },
   {
     path: "/analytics",
@@ -78,7 +78,7 @@ const routes = [
   },
   {
     path: "/users",
-    element: withPrivate(withAdminLayout(<Users />), ["admin", "operator"]),
+    element: withPrivate(withAdminLayout(<Users />), ["admin"]),
   },
   {
     path: "/area",
@@ -90,7 +90,7 @@ const routes = [
   },
   {
     path: "/settings",
-    element: withPrivate(withAdminLayout(<Settings />), ["admin", "operator"]),
+    element: withPrivate(withAdminLayout(<Settings />), ["admin"]),
   },
 ];
 

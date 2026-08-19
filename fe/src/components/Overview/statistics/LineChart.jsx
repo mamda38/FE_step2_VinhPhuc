@@ -9,9 +9,12 @@ import {
   CartesianGrid,
   Tooltip,
   Legend,
+  ReferenceLine,
   ResponsiveContainer,
 } from 'recharts';
 import { useLineChart } from '@/hooks/Dashboard/useLineChart';
+
+const PAYLOAD_TARGET_PERCENT = 66;
 
 // Định nghĩa màu và style cho các group
 const GROUP_CONFIG = {
@@ -71,9 +74,23 @@ const LineChartComponent = () => {
         <ResponsiveContainer width="100%" height="100%">
         <LineChart
           data={data}
-          margin={{ top: 8, right: 12, left: 12, bottom: 8 }}
+          margin={{ top: 8, right: 12, left: 36, bottom: 8 }}
         >
           <CartesianGrid strokeDasharray="4 4" stroke="#334155" />
+
+          <ReferenceLine
+            y={PAYLOAD_TARGET_PERCENT}
+            stroke="#f59e0b"
+            strokeDasharray="8 4"
+            strokeWidth={2}
+            label={{
+              value: `${PAYLOAD_TARGET_PERCENT}%`,
+              position: 'left',
+              fill: '#fbbf24',
+              fontSize: 16,
+              fontWeight: 700,
+            }}
+          />
 
           <XAxis
             dataKey="gio"

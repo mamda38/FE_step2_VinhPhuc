@@ -6,6 +6,8 @@ uvicorn[standard]==0.30.6
 motor==3.6.0              # Async driver cho MongoDB
 pydantic==2.9.2           # Validate schema
 python-dotenv==1.1.1
+redis
+celery[redis]
 
 # --- Security (Auth) ---
 python-jose[cryptography]==3.3.0   # JWT

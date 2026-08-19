@@ -63,13 +63,17 @@ const RobotTable = () => {
           state: normalizeState(item.state),
         }))
         .sort((a, b) => {
-          const getPriority = (val) => {
-            if (val > 0 && val < LOW_BATTERY_THRESHOLD) return 1;
-            if (val >= LOW_BATTERY_THRESHOLD) return 2;
-            return 3;
+          const getPriority = (robot) => {
+            const isLowBattery = robot.battery > 0 && robot.battery < LOW_BATTERY_THRESHOLD;
+            const isInTask = robot.state === 'in_task';
+            const isOffline = robot.state === 'offline';
+            if (isLowBattery && isInTask) return 1;  // Pin yếu + đang chạy: ưu tiên cao nhất
+            if (isOffline) return 4;                  // Offline luôn xuống cuối (bất kể pin)
+            if (isLowBattery) return 2;               // Pin yếu (không chạy, không offline)
+            return 3;                                  // Pin tốt, đang hoạt động
           };
-          const priorityA = getPriority(a.battery);
-          const priorityB = getPriority(b.battery);
+          const priorityA = getPriority(a);
+          const priorityB = getPriority(b);
           if (priorityA !== priorityB) return priorityA - priorityB;
           return a.battery - b.battery;
         });
@@ -229,16 +233,23 @@ const RobotTable = () => {
           {t('robotTable.error')}: {error}
         </div>
       )}
-      <div className="flex-1 min-h-0 overflow-hidden">
+      {/* Header cố định — không scroll, không cần background */}
+      <div className="shrink-0" style={{ paddingRight: '6px' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
-          <thead style={{ position: 'sticky', top: 0, zIndex: 1, backgroundColor: 'transparent' }}>
+          <thead>
             <tr>
               <th style={{ ...getThStyle(responsiveFont, isTV), paddingRight: isTV ? '8px' : '2px' }}>{t('robotTable.robotName')}</th>
-              <th style={{ ...getThStyle(responsiveFont, isTV), paddingLeft: isTV ? '8px' : '2px' }}>{t('robotTable.id')}</th>
+              <th style={{ ...getThStyle(responsiveFont, isTV), paddingLeft: isTV ? '8px' : '2px' }}>{t('robotTable.state')}</th>
               <th style={{ ...getThStyle(responsiveFont, isTV), textAlign: 'left', verticalAlign: 'middle' }}>{t('robotTable.speed')}</th>
               <th style={getThStyle(responsiveFont, isTV)}>{t('robotTable.battery')}</th>
             </tr>
           </thead>
+        </table>
+      </div>
+
+      {/* Body scroll */}
+      <div className="flex-1 min-h-0 overflow-y-auto" style={{ scrollbarWidth: 'thin', scrollbarColor: '#9b59b6 rgba(15,12,41,0.4)' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
           <tbody>
             {displayRobots.length === 0 ? (
               <tr>
@@ -247,10 +258,24 @@ const RobotTable = () => {
                 </td>
               </tr>
             ) : (
-              displayRobots.map((robot) => (
-              <tr key={robot.id}>
+              displayRobots.map((robot) => {
+                const isAlert = robot.battery > 0 && robot.battery < LOW_BATTERY_THRESHOLD && robot.state === 'in_task';
+                return (
+              <tr
+                key={robot.id}
+                style={isAlert ? {
+                  backgroundColor: 'rgba(239,68,68,0.12)',
+                  outline: '1px solid rgba(239,68,68,0.35)',
+                } : undefined}
+              >
                 <td style={{ ...getTdStyle(responsiveFont, isTV), paddingRight: isTV ? '8px' : '2px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    {isAlert && (
+                      <span
+                        title="Pin yếu đang chạy task"
+                        style={{ fontSize: responsiveFont, lineHeight: 1, flexShrink: 0 }}
+                      >⚠️</span>
+                    )}
                     {robot.name}
                   </div>
                 </td>
@@ -264,9 +289,9 @@ const RobotTable = () => {
                     whiteSpace: 'nowrap',
                     maxWidth: '1px',
                   }}
-                  title={robot.id}
+                  title={t(`robotTable.state_${robot.state}`, { defaultValue: robot.state })}
                 >
-                  {robot.id}
+                  {t(`robotTable.state_${robot.state}`, { defaultValue: robot.state })}
                 </td>
 
                 <td style={{ ...getTdStyle(responsiveFont, isTV), textAlign: 'left', verticalAlign: 'middle' }}>
@@ -311,7 +336,8 @@ const RobotTable = () => {
                   </div>
                 </td>
               </tr>
-              ))
+                );
+              })
             )}
           </tbody>
         </table>

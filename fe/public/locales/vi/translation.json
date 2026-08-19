@@ -39,7 +39,16 @@
     "clickForDetails": "Click để xem chi tiết",
     "payloadLabel": "Tải:",
     "payloadLoaded": "Có tải",
-    "payloadUnloaded": "Không tải"
+    "payloadUnloaded": "Không tải",
+    "cameraEnable": "Kích hoạt",
+    "cameraRunningOnClient": "Đang chạy client",
+    "boolYes": "Có",
+    "boolNo": "Không",
+    "scmShelf": "Kệ hàng",
+    "scmState": "Trạng thái",
+    "scmEnable": "Kích hoạt",
+    "shelfFull": "CÓ HÀNG",
+    "shelfEmpty": "TRỐNG"
   },
   "route": {
     "all": "Tất cả",
@@ -260,7 +269,7 @@
     "cancel": "Hủy",
     "confirm": "Xác nhận",
 
-    "cameraName": "Tên camera",
+    "cameraName": "Camera ID",
     "rtspUrl": "Đường dẫn RTSP của camera",
     "addCamera": "Thêm camera",
     "savingCameras": "Lưu cấu hình camera",
@@ -376,7 +385,25 @@
     "filterStatusAll": "Tất cả",
     "filterStatusCompleted": "Hoàn thành",
     "filterStatusCancel": "Hủy",
-    "filterStatusFailed": "Thất bại"
+    "filterStatusFailed": "Thất bại",
+    "tabTasks": "Nhiệm vụ",
+    "tabAnalysis": "Phân tích",
+    "analysisDescription": "Tổng hợp theo tuyến đường — lần gần nhất có lệnh và số lệnh đã thực hiện trong ngày hôm nay (06:00 – 23:30)",
+    "errorLoad": "Không thể tải dữ liệu",
+    "errorLoadAnalysis": "Không thể tải dữ liệu phân tích",
+    "retry": "Thử lại",
+    "noTasks": "Không tìm thấy tác vụ nào",
+    "noTasksFiltered": "Không tìm thấy tác vụ nào phù hợp với bộ lọc",
+    "noAnalysisData": "Chưa có dữ liệu phân tích"
+  },
+  "taskAnalysis": {
+    "startTarget": "Tuyến đường",
+    "latestTime": "Lần gần nhất có lệnh",
+    "countToday": "Số lệnh hôm nay",
+    "orderId": "Mã đơn",
+    "deviceNum": "Thiết bị",
+    "totalDuration": "Tổng thời gian",
+    "fromTo": "Khoảng thời gian"
   },
   "task": {
     "title": "Nhiệm vụ",
@@ -403,6 +430,11 @@
     "offline": "Offline",
     "robotName": "Tên Robot",
     "id": "ID",
+    "state": "Trạng thái",
+    "state_in_task": "Đang chạy",
+    "state_idle": "Nhàn rỗi",
+    "state_charging": "Đang sạc",
+    "state_offline": "Ngoại tuyến",
     "speed": "Tốc độ",
     "battery": "Pin (%)"
   },

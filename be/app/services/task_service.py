@@ -7,6 +7,7 @@ import contextlib
 import json
 import asyncio
 from .websocket_service import manager
+from collections import defaultdict
 
 logger = get_logger("camera_ai_app")
 
@@ -86,15 +87,31 @@ async def filter_raw_task(payload):
     await tasks_collection.insert_one(task_data)
 
     if status == 8 or status == 3 or status == 9 or status == 7:
-        await handle_calculation(task_data.get("order_id"), task_data.get("device_num"))
+        await handle_calculation(task_data.get("order_id"), task_data.get("device_num"), task_data.get("area_id"))
         
     if "_id" in task_data:
         task_data["_id"] = str(task_data["_id"])
     return {"status": "success", "tasks": task_data}
 
-async def handle_calculation(order_id: str, device_num: str):
+async def handle_calculation(order_id: str, device_num: str, area_id: str):
     task_collection = get_collection("tasks")
+    map_collection = get_collection("maps")
     task_detail_collection = get_collection("task_details")
+
+    int_area = int(area_id)
+    map_data = await map_collection.find_one({"area_id": int_area})
+    data = map_data.get("data")
+    node_arr = data.get("nodeArr")
+
+    # Build dict một lần: key → name
+    node_lookup = {}
+    for node in node_arr:
+        node_key = str(node.get("key", "")).strip()
+        if node_key:
+            node_lookup[node_key] = node.get("name")
+
+    if not map_data:
+        logger.info(f"Map not found for area_id: {area_id}")
 
     LABELS_PHASE = ["Get_shelf", "Transition", "Shelf_lifting", "Transition", "Shelf_transport", "Transition", "Shelf_release"]
 
@@ -103,6 +120,12 @@ async def handle_calculation(order_id: str, device_num: str):
     ).sort("updated_at", 1)
 
     target_task = await cursor.to_list(length=None)
+
+    start = str(target_task[0].get("qr_code", ""))
+    target = str(target_task[-1].get("qr_code", ""))
+
+    current_node = node_lookup.get(start)  
+    target_node  = node_lookup.get(target)     
 
     durations = {}
 
@@ -131,6 +154,7 @@ async def handle_calculation(order_id: str, device_num: str):
     detail_doc = {
         "order_id": order_id,
         "device_num": device_num,
+        "start_target": f"{current_node} - {target_node}",
         **durations,
         "total_duration": total_duration,
         "from_to": from_to,
@@ -251,5 +275,69 @@ async def delete_old_tasks_with_status_6(days_old: int = 30) -> Dict[str, Any]:
     deleted = result.deleted_count
     logger.info(f"Deleted {deleted} old tasks with status 6 (older than {days_old} days)")
     return {"deleted_count": deleted, "status": "success"}
+
+async def analyze_start_target(
+    page: int = 1,
+    limit: int = 50,
+    area_id: Optional[str] = None,
+):
+    task_details_collection = get_collection("task_details")
+
+    query = {}
+    if area_id and area_id.strip():
+        query["area_id"] = area_id.strip()
+
+    # Lấy toàn bộ về Python, bỏ _id để nhẹ hơn
+    cursor = task_details_collection.find(query, {"_id": 0}).sort("updated_at", -1)
+    all_docs = await cursor.to_list(length=None)
+
+    grouped: dict[str, dict] = {}
+    for doc in all_docs:
+        key = doc.get("start_target") or "unknown"
+        if key not in grouped:
+            grouped[key] = doc  # mới nhất
+    
+    docs_by_key: dict[str, list[str]] = defaultdict(list)
+    for doc in all_docs:
+        key = doc.get("start_target") or "unknown"
+        updated_at = doc.get("updated_at")
+        if updated_at:
+            docs_by_key[key].append(updated_at)
+
+    # Mốc 06:00 và 23:30 của ngày hôm nay (dùng chung cho tất cả nhóm)
+    now = datetime.now()
+    today_start = now.replace(hour=6,  minute=0,  second=0, microsecond=0)
+    today_end   = now.replace(hour=23, minute=30, second=0, microsecond=0)
+
+    result_list = []
+    for key, latest_doc in grouped.items():
+        count_today = 0
+        for ts in docs_by_key[key]:
+            try:
+                dt = datetime.fromisoformat(ts)
+                if today_start <= dt <= today_end:
+                    count_today += 1
+            except (ValueError, TypeError):
+                pass
+
+        result_list.append({**latest_doc, "count_today": count_today})
+
+    
+    result_list.sort(key=lambda x: x.get("updated_at", ""), reverse=True)
+
+
+    total_items = len(result_list)
+    total_pages = (total_items + limit - 1) // limit if limit > 0 else 0
+    offset = (page - 1) * limit
+    page_data = result_list[offset: offset + limit]
+
+    return {
+        "page": page,
+        "limit": limit,
+        "total_items": total_items,
+        "total_pages": total_pages,
+        "data": page_data,
+    }
+
 
 

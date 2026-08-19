@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import L from 'leaflet';
 import onlineCameraIcon from '@/assets/online_camera.png';
 import offlineCameraIcon from '@/assets/offline_camera.png';
-import { useCameraState } from '@/hooks/MapDashboard/useCameraState';
 
 // Tính kích thước icon camera theo zoom (kích thước gốc: base 24, range 16–64)
 const getCameraIconSizeByZoom = (map) => {
@@ -19,12 +19,12 @@ const Camera = ({
   mapData,
   showCameras,
   onCameraClick,
-  camerasData,
   focusCamera,
+  cameraState = {},
 }) => {
   const layerRef = useRef(null);
   const markersRef = useRef({});
-  const { cameraState } = useCameraState();
+  const { t } = useTranslation();
   useEffect(() => {
     try {
       if (!mapInstance || !mapData || !showCameras) {
@@ -66,16 +66,22 @@ const Camera = ({
               const normalizeName = (s) => (s || '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
               const normalizedNodeName = normalizeName(node.name);
 
-              // Extract camera ID từ tên (dùng cho online state và fallback map)
+              // Extract camera ID từ tên (dùng cho online state)
               const cameraIndex = parseInt(node.name.replace(/Camera/i, '').replace(/[\s_]/g, '') || '0', 10);
-              const isOnline = cameraState[cameraIndex]?.online || false;
+              const camStatus = cameraState[cameraIndex];
+              const isOnline = camStatus?.online || false;
+              const raw = camStatus?.raw || {};
+              const cameraName = node.name;
 
-              // Map theo camera_name (sau khi chuẩn hóa), fallback theo camera_id
-              const cameraFromDB =
-                camerasData.find((c) => normalizeName(c.camera_name) === normalizedNodeName) ||
-                camerasData.find((c) => c.camera_id === cameraIndex);
-              const cameraPath = cameraFromDB?.camera_path || `Chưa được cấu hình`;
-              const cameraName = cameraFromDB?.camera_name || node.name;
+              const enableVal = raw.enable;
+              const runningVal = raw.running_on_client;
+
+              const boolLabel = (val) =>
+                val !== undefined
+                  ? val
+                    ? `<span style="color:#52c41a">${t('map.boolYes')}</span>`
+                    : `<span style="color:#ff4d4f">${t('map.boolNo')}</span>`
+                  : '<span style="color:#999">—</span>';
 
               const currentSize = getCameraIconSizeByZoom(mapInstance);
               const cameraIcon = L.icon({
@@ -97,9 +103,17 @@ const Camera = ({
                 font-weight: 500;
                 box-shadow: 0 2px 8px rgba(0,0,0,0.3);
                 border: 1px solid ${isOnline ? '#52c41a' : '#ff4d4f'};
+                min-width: 180px;
               ">
-                <div style="margin-bottom: 4px; font-weight: 600;">${cameraName}</div>
-                <div style="font-family: monospace; font-size: 11px;">${cameraPath}</div>
+                <div style="margin-bottom: 6px; font-weight: 700; font-size: 14px;">${cameraName}</div>
+                <div style="display:flex; justify-content:space-between; margin-bottom:3px;">
+                  <span style="color:#aaa;">${t('map.cameraEnable')}:</span>
+                  ${boolLabel(enableVal)}
+                </div>
+                <div style="display:flex; justify-content:space-between; gap:8px;">
+                  <span style="color:#aaa; white-space:nowrap;">${t('map.cameraRunningOnClient')}:</span>
+                  <span style="color:#fff; word-break:break-all;">${runningVal !== undefined && runningVal !== null && runningVal !== '' ? runningVal : '<span style="color:#999">—</span>'}</span>
+                </div>
               </div>`, {
                 permanent: false,
                 direction: 'top',
@@ -112,8 +126,7 @@ const Camera = ({
                   onCameraClick({
                     cameraIndex: cameraIndex,
                     cameraName: cameraName,
-                    cameraPath: cameraPath,
-                    cameraData: cameraFromDB
+                    cameraData: raw,
                   });
                 });
               }
@@ -181,7 +194,7 @@ const Camera = ({
       }
       markersRef.current = {};
     };
-  }, [mapInstance, mapData, showCameras, onCameraClick, cameraState, camerasData]);
+  }, [mapInstance, mapData, showCameras, onCameraClick, cameraState, t]);
 
   // useEffect để xử lý focus + tooltip khi cameraFilter thay đổi
   useEffect(() => {
@@ -204,22 +217,11 @@ const Camera = ({
       query.toLowerCase()
     ];
 
-    // Tìm theo camera_name từ DB
-    if (Array.isArray(camerasData)) {
-      const found = camerasData.find(c => c?.camera_name === query);
-      if (found) {
-        const nodeKey = `Camera${found.camera_id}`;
-        targetMarker = markersRef.current[nodeKey];
-      }
-    }
-
-    // Nếu chưa tìm thấy, thử các key khác
-    if (!targetMarker) {
-      for (const key of keysToTry) {
-        if (markersRef.current[key]) {
-          targetMarker = markersRef.current[key];
-          break;
-        }
+    // Tìm marker theo các key
+    for (const key of keysToTry) {
+      if (markersRef.current[key]) {
+        targetMarker = markersRef.current[key];
+        break;
       }
     }
 
@@ -228,7 +230,7 @@ const Camera = ({
       targetMarker.openTooltip();
     } else {
     }
-  }, [focusCamera, mapInstance, camerasData]);
+  }, [focusCamera, mapInstance]);
 
   // Route change detection và cleanup
   useEffect(() => {

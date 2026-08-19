@@ -29,6 +29,13 @@ const navigation = [
   { nameKey: "navigation.maintain", href: "/maintain", icon: Wrench },
 ];
 
+const OPERATOR_HIDDEN_NAV = [
+  'navigation.areaManagement',
+  'navigation.userManagement',
+  'navigation.settings',
+  'navigation.maintain',
+];
+
 export default function DashboardLayout({ children }) {  // Bỏ interface, dùng { children }
   const location = useLocation();
   const pathname = location.pathname;
@@ -62,15 +69,15 @@ export default function DashboardLayout({ children }) {  // Bỏ interface, dùn
   const dashboardRouteLabel = currDashboardGroupId == null ? t('route.all') : (currDashboardGroupId === 2 ? 'MS' : currDashboardGroupId === 4 ? 'PA' : String(currDashboardGroupId));
 
   // Lọc menu dựa trên role
+  const isOperatorOnly = auth.user?.roles?.includes('operator') && !isAdmin;
+  const showOperatorRouteLabel = isOperatorOnly && isDashboardPage && Number(currAreaId) === 1 && (currDashboardGroupId === 2 || currDashboardGroupId === 4);
   const filteredNavigation = navigation.filter(item => {
-    // Admin/Superuser: Hiển thị tất cả menu
-    if (auth.user?.roles?.includes('admin') || auth.user?.roles?.includes('superuser')) {
+    if (isAdmin) {
       return true;
     }
 
-    // Operator: Ẩn Area Management và Settings
-    if (auth.user?.roles?.includes('operator')) {
-      return !['navigation.areaManagement'].includes(item.nameKey);
+    if (isOperatorOnly) {
+      return !OPERATOR_HIDDEN_NAV.includes(item.nameKey);
     }
     return true;
   });
@@ -280,6 +287,11 @@ export default function DashboardLayout({ children }) {  // Bỏ interface, dùn
                   </DropdownMenu>
                 )}
               </div>
+            )}
+            {showOperatorRouteLabel && (
+              <span className="header-button-neumorphism inline-flex items-center h-7 lg:h-8 px-3 lg:px-4 rounded-lg text-xs font-medium text-white">
+                {dashboardRouteLabel}
+              </span>
             )}
             <LanguageSwitcher />
             <DropdownMenu>

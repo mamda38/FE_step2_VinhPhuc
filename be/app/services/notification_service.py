@@ -7,6 +7,7 @@ from .websocket_service import manager
 from app.core.database import get_collection
 from shared.logging import get_logger
 from app.services.modbusTCP_service import modbus_device_manager
+from app.services.realtime_event_bus import publish_realtime_event
 
 logger = get_logger("camera_ai_app")
 class NotificationService:
@@ -38,15 +39,32 @@ class NotificationService:
             area_id = event.pop("area_id", None)
             route_id = event.pop("route_id", None)
             try:
-                message = json.dumps(event)
+                message = json.dumps(event, ensure_ascii=False)
                 await manager.broadcast_to_group(area_id, message)
                 await manager.broadcast_to_route(route_id, message)
-                await self.modbus.send_alert_to_group(area_id)
+                try:
+                    await self.modbus.send_alert_to_group(int(area_id))
+                except (TypeError, ValueError):
+                    logger.warning(f"Skip Modbus alert for invalid area_id={area_id}")
                 logger.info(f"Notification successfully sent to area {area_id} and route {route_id}")
             except Exception as e:
+                logger.error(f"Error sending notification event: {e}")
+            finally:
                 self._queue.task_done()
 
 notification_service = NotificationService()
+
+async def emit_notification_alert(area_id: str, route_id: str, payload: Dict[str, Any], emit_mode: str = "manager") -> None:
+    """Emit alert via the API WebSocket manager or via Redis for Celery workers."""
+    if emit_mode == "redis":
+        await publish_realtime_event("group", payload, area_id)
+        await publish_realtime_event("route", payload, route_id)
+        try:
+            await modbus_device_manager.send_alert_to_group(int(area_id))
+        except (TypeError, ValueError):
+            logger.warning(f"Skip Modbus alert for invalid area_id={area_id}")
+    else:
+        await notification_service.publish_to_device(area_id, route_id, payload)
 
 async def extract_notification_by_group_id(data: dict):
     """Chỉ bổ sung group_id, route_id từ bảng routes (theo device_name). Giữ nguyên area_id từ payload."""
@@ -106,7 +124,7 @@ async def get_notification_by_device(
         "data": notifications,
     }
 
-async def filter_notification(payload): 
+async def filter_notification(payload, emit_mode: str = "manager"): 
     notifications_collection = get_collection("notifications")
 
     # area_id ưu tiên từ payload (areaId); extract chỉ bổ sung group_id/route_id
@@ -129,11 +147,11 @@ async def filter_notification(payload):
     if notification_data["alarm_status"] > 3:
         area_id = notification_data.get("area_id") 
         route_id = notification_data.get("route_id")
-        await notification_service.publish_to_device(area_id, route_id, notification_data)
+        await emit_notification_alert(area_id, route_id, notification_data, emit_mode=emit_mode)
     elif notification_data["alarm_grade"] > 5:
         area_id = notification_data.get("area_id") 
         route_id = notification_data.get("route_id") 
-        await notification_service.publish_to_device(area_id, route_id, notification_data)
+        await emit_notification_alert(area_id, route_id, notification_data, emit_mode=emit_mode)
     else:
         logger.info(f"No needed data!")
 

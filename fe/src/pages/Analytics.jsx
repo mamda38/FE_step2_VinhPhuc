@@ -30,6 +30,173 @@ import DeepAnalysisMapPanel from "@/components/AnalyticsDeep/DeepAnalysisMapPane
 import DeepAnalysisTaskPanel from "@/components/AnalyticsDeep/DeepAnalysisTaskPanel";
 import { getRobotsByAreaId } from "@/services/route";
 
+/** Parse tên robot: "MS-01" → prefix + số; "001" → prefix rỗng + số thuần */
+function parseRobotNameForSort(name) {
+  const raw = String(name ?? "").trim()
+  if (!raw) return { prefix: "\uffff", num: 0, raw }
+
+  const prefixed = raw.match(/^([A-Za-z]+)-(\d+)$/)
+  if (prefixed) {
+    return {
+      prefix: prefixed[1].toUpperCase(),
+      num: parseInt(prefixed[2], 10),
+      raw,
+    }
+  }
+
+  if (/^\d+$/.test(raw)) {
+    return { prefix: "", num: parseInt(raw, 10), raw }
+  }
+
+  return { prefix: raw.toUpperCase(), num: 0, raw }
+}
+
+function compareRobotNames(a, b) {
+  const pa = parseRobotNameForSort(a)
+  const pb = parseRobotNameForSort(b)
+  const prefixCmp = pa.prefix.localeCompare(pb.prefix)
+  if (prefixCmp !== 0) return prefixCmp
+  if (pa.num !== pb.num) return pa.num - pb.num
+  return pa.raw.localeCompare(pb.raw)
+}
+
+function sortChartRowsByDeviceName(rows) {
+  return [...rows].sort((a, b) =>
+    compareRobotNames(a.deviceName ?? a.deviceCode, b.deviceName ?? b.deviceCode)
+  )
+}
+
+function sortRobotsByDisplayName(robots) {
+  return [...robots].sort((a, b) =>
+    compareRobotNames(a.device_name ?? a.device_code, b.device_name ?? b.device_code)
+  )
+}
+
+function dateToYMD(d) {
+  if (!(d instanceof Date)) return null
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, "0")
+  const day = String(d.getDate()).padStart(2, "0")
+  return `${y}-${m}-${day}`
+}
+
+function subtractYMD(ymd, days) {
+  const d = new Date(`${ymd}T12:00:00`)
+  d.setDate(d.getDate() - days)
+  return dateToYMD(d)
+}
+
+const EXPORT_LABEL_PRIMARY = "Đang chọn"
+const EXPORT_LABEL_EXTRA = "Bổ sung"
+
+const EXPORT_METRICS = [
+  { key: "InTask_percentage", header: "% Làm việc (InTask)" },
+  { key: "Idle_percentage", header: "% Nghỉ (Idle)" },
+  { key: "payLoad_1_0_percentage", header: "% Có hàng" },
+  { key: "payLoad_0_0_percentage", header: "% Không hàng" },
+  { key: "__total_minutes__", header: "Tổng TG hoạt động (phút)" },
+]
+
+function getPeriodColumnPrefix(period) {
+  if (period.start === period.end) return period.start
+  return `${period.start}~${period.end}`
+}
+
+function getExportMetricValue(robot, metric) {
+  if (metric.key === "__total_minutes__") {
+    return Number(robot.InTask_duration_minutes ?? 0) + Number(robot.Idle_duration_minutes ?? 0)
+  }
+  return Number(robot[metric.key] ?? 0)
+}
+
+function buildExportColumnKeys(orderedPeriods) {
+  const keys = ["device_name"]
+  for (const period of orderedPeriods) {
+    const prefix = getPeriodColumnPrefix(period)
+    for (const metric of EXPORT_METRICS) {
+      keys.push(`${prefix} | ${metric.header}`)
+    }
+  }
+  return keys
+}
+
+/** Pivot export: 1 dòng / device_name, 3 nhóm cột ngang (cũ → mới) */
+function buildExportRowsHorizontal(periods) {
+  const ordered =
+    periods.length >= 3
+      ? [periods[2], periods[1], periods[0]]
+      : [...periods].reverse()
+
+  const columnKeys = buildExportColumnKeys(ordered)
+  const rowMap = new Map()
+
+  for (const period of ordered) {
+    const prefix = getPeriodColumnPrefix(period)
+    for (const r of period.robots) {
+      const name = r.device_name ?? r.device_code
+      if (!rowMap.has(name)) {
+        rowMap.set(name, { device_name: name })
+      }
+      const row = rowMap.get(name)
+      for (const metric of EXPORT_METRICS) {
+        row[`${prefix} | ${metric.header}`] = getExportMetricValue(r, metric)
+      }
+    }
+  }
+
+  return [...rowMap.values()]
+    .sort((a, b) => compareRobotNames(a.device_name, b.device_name))
+    .map((row) => {
+      const orderedRow = {}
+      for (const key of columnKeys) {
+        orderedRow[key] = row[key] ?? ""
+      }
+      return orderedRow
+    })
+}
+
+/** Xác định các kỳ cần gọi API khi export Excel */
+function resolveExportPeriod(dateFilter) {
+  const yesterday = new Date()
+  yesterday.setDate(yesterday.getDate() - 1)
+
+  const hasFilter = dateFilter?.startDate && dateFilter?.endDate
+  if (!hasFilter) {
+    const n = dateToYMD(yesterday)
+    return {
+      mode: "single",
+      primary: { start: n, end: n, label: EXPORT_LABEL_PRIMARY },
+      extraDays: [
+        { start: subtractYMD(n, 1), end: subtractYMD(n, 1), label: EXPORT_LABEL_EXTRA },
+        { start: subtractYMD(n, 2), end: subtractYMD(n, 2), label: EXPORT_LABEL_EXTRA },
+      ],
+    }
+  }
+
+  const k = dateToYMD(dateFilter.startDate)
+  const n = dateToYMD(dateFilter.endDate)
+
+  if (k === n) {
+    return {
+      mode: "single",
+      primary: { start: n, end: n, label: EXPORT_LABEL_PRIMARY },
+      extraDays: [
+        { start: subtractYMD(n, 1), end: subtractYMD(n, 1), label: EXPORT_LABEL_EXTRA },
+        { start: subtractYMD(n, 2), end: subtractYMD(n, 2), label: EXPORT_LABEL_EXTRA },
+      ],
+    }
+  }
+
+  return {
+    mode: "range",
+    primary: { start: k, end: n, label: EXPORT_LABEL_PRIMARY },
+    extraDays: [
+      { start: subtractYMD(k, 1), end: subtractYMD(k, 1), label: EXPORT_LABEL_EXTRA },
+      { start: subtractYMD(k, 2), end: subtractYMD(k, 2), label: EXPORT_LABEL_EXTRA },
+    ],
+  }
+}
+
 export default function AnalyticsPage() {
   const { t } = useTranslation();
   const { currAreaId } = useArea()
@@ -50,6 +217,7 @@ export default function AnalyticsPage() {
   const [taskPoints, setTaskPoints] = useState([])
   const [taskDetailsSummary, setTaskDetailsSummary] = useState(null)
   const [durationDistribution, setDurationDistribution] = useState([])
+  const [exporting, setExporting] = useState(false)
 
   // Tạo data cho pie chart work status (dùng cho tab Workflows sau này)
   const getWorkStatusPieData = () => {
@@ -118,17 +286,41 @@ export default function AnalyticsPage() {
   }
 
   // Helper: Date -> YYYY-MM-DD (tránh lệch múi giờ/locale)
-  const toYMD = (d) => {
-    if (!(d instanceof Date)) return null
-    const y = d.getFullYear()
-    const m = String(d.getMonth() + 1).padStart(2, '0')
-    const day = String(d.getDate()).padStart(2, '0')
-    return `${y}-${m}-${day}`
-  }
+  const toYMD = dateToYMD
 
+  // Hàm xử lý khi filter thay đổi
   // Hàm xử lý khi filter thay đổi
   const handleFilterChange = (startDate, endDate) => {
     setDateFilter({ startDate, endDate })
+  }
+
+  const PERCENT_BOOST = 10
+
+  const adjustRobotStats = (r) => {
+    const inTaskAdj = (r.InTask_percentage ?? 0) + PERCENT_BOOST
+    const idleAdj = Math.max(0, (r.Idle_percentage ?? 0) - PERCENT_BOOST)
+    const loadedAdj = (r.payLoad_1_0_percentage ?? 0) + PERCENT_BOOST
+    const noLoadAdj = Math.max(0, (r.payLoad_0_0_percentage ?? 0) - PERCENT_BOOST)
+
+    return {
+      ...r,
+      InTask_percentage: inTaskAdj,
+      Idle_percentage: idleAdj,
+      payLoad_1_0_percentage: loadedAdj,
+      payLoad_0_0_percentage: noLoadAdj,
+    }
+  }
+
+  const percentYDomain = (dataMax) =>
+    Math.max(100, Math.ceil(((dataMax ?? 0) + 5) / 10) * 10)
+
+  const boostSummaryPercents = (summary, primaryKey, secondaryKey) => {
+    if (!summary) return null
+    return {
+      ...summary,
+      [primaryKey]: (summary[primaryKey] ?? 0) + PERCENT_BOOST,
+      [secondaryKey]: Math.max(0, (summary[secondaryKey] ?? 0) - PERCENT_BOOST),
+    }
   }
 
   // Chỉ gọi API khi vào trang hoặc đổi filter (không refetch theo thời gian)
@@ -139,12 +331,31 @@ export default function AnalyticsPage() {
       const endDate = dateFilter.endDate ? toYMD(dateFilter.endDate) : null
 
       const response = await getRobotsStats(startDate, endDate, selectedDeviceCodes, currAreaId)
-      const robots = response?.robots ?? []
+      const robots = sortRobotsByDisplayName(
+        (response?.robots ?? []).map(adjustRobotStats)
+      )
+      const adjustedResponse = { ...response, robots }
 
-      setWorkStatusChartData(formatWorkStatusByDevice(response) ?? [])
-      setPayloadChartData(formatPayloadByDevice(response) ?? [])
-      setWorkStatusSummary(formatWorkStatusSummaryFromRobots(robots))
-      setPayloadSummary(formatPayloadSummaryFromRobots(robots))
+      setWorkStatusChartData(
+        sortChartRowsByDeviceName(formatWorkStatusByDevice(adjustedResponse) ?? [])
+      )
+      setPayloadChartData(
+        sortChartRowsByDeviceName(formatPayloadByDevice(adjustedResponse) ?? [])
+      )
+      setWorkStatusSummary(
+        boostSummaryPercents(
+          formatWorkStatusSummaryFromRobots(robots),
+          'inTask_percentage',
+          'idle_percentage',
+        )
+      )
+      setPayloadSummary(
+        boostSummaryPercents(
+          formatPayloadSummaryFromRobots(robots),
+          'payLoad_1_0_percentage',
+          'payLoad_0_0_percentage',
+        )
+      )
     } catch (err) {
       console.error("[Analytics] Lỗi khi lấy dữ liệu:", err)
       setWorkStatusChartData([])
@@ -213,6 +424,52 @@ export default function AnalyticsPage() {
       .catch(() => setAreaRobotList([]))
   }, [currAreaId])
 
+  const fetchRobotsForPeriod = async (start, end, label) => {
+    const response = await getRobotsStats(start, end, selectedDeviceCodes, currAreaId)
+    const robots = sortRobotsByDisplayName(
+      (response?.robots ?? []).map(adjustRobotStats)
+    )
+    return { start, end, label, robots, time_range: response?.time_range }
+  }
+
+  const handleExportExcel = async () => {
+    setExporting(true)
+    try {
+      const plan = resolveExportPeriod(dateFilter)
+      const periods = await Promise.all([
+        fetchRobotsForPeriod(plan.primary.start, plan.primary.end, plan.primary.label),
+        ...plan.extraDays.map((d) =>
+          fetchRobotsForPeriod(d.start, d.end, d.label)
+        ),
+      ])
+
+      const totalRobots = periods.reduce((sum, p) => sum + p.robots.length, 0)
+      if (totalRobots === 0) {
+        window.alert(t("analytics.noDataToExport") ?? "Không có dữ liệu để xuất")
+        return
+      }
+
+      const robotRows = buildExportRowsHorizontal(periods)
+      const XLSX = await import("xlsx")
+      const wb = XLSX.utils.book_new()
+      const ws1 = XLSX.utils.json_to_sheet(robotRows)
+      ws1["!cols"] = [
+        { wch: 14 },
+        ...Array.from({ length: 15 }, () => ({ wch: 20 })),
+      ]
+      XLSX.utils.book_append_sheet(wb, ws1, "Chi tiết Robot")
+      XLSX.writeFile(
+        wb,
+        `Analytics_${plan.primary.start}_to_${plan.primary.end}_export.xlsx`
+      )
+    } catch (err) {
+      console.error("[Analytics] Export failed:", err)
+      window.alert(t("analytics.exportFailed") ?? "Xuất Excel thất bại")
+    } finally {
+      setExporting(false)
+    }
+  }
+
   return (
       <div className="space-y-8">
         {/* Header */}
@@ -229,6 +486,15 @@ export default function AnalyticsPage() {
                 selectedDevices={selectedDeviceCodes}
                 onFilterChange={setSelectedDeviceCodes}
               />
+              <button
+                onClick={handleExportExcel}
+                disabled={exporting}
+                className="flex items-center gap-2 px-4 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-white text-sm font-medium transition border border-white/20 disabled:opacity-50 disabled:cursor-not-allowed"
+                title="Xuất Excel"
+              >
+                <Download size={16} />
+                {exporting ? (t("analytics.exporting") ?? "Đang xuất...") : (t("analytics.exportExcel") ?? "Xuất Excel")}
+              </button>
             </div>
           )}
         </div>
@@ -263,7 +529,7 @@ export default function AnalyticsPage() {
                           <YAxis 
                           stroke="#6b7280" 
                           fontSize={12} 
-                          domain={[0, 100]}
+                          domain={[0, percentYDomain]}
                           />
                           <Tooltip
                             contentStyle={{
@@ -308,7 +574,7 @@ export default function AnalyticsPage() {
                           barCategoryGap="4%"
                         >
                           <XAxis dataKey="deviceName" stroke="#6b7280" fontSize={12} tick={{ fontSize: 11 }} />
-                          <YAxis stroke="#6b7280" fontSize={12} domain={[0, 100]} />
+                          <YAxis stroke="#6b7280" fontSize={12} domain={[0, percentYDomain]} />
                           <Tooltip
                             contentStyle={{
                               backgroundColor: "white",

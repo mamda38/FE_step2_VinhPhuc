@@ -9,10 +9,13 @@ import {
   CartesianGrid,
   Tooltip,
   Legend,
+  ReferenceLine,
   ResponsiveContainer,
   LabelList,
 } from 'recharts';
 import { useSpeedChart } from '@/hooks/Dashboard/useSpeedChart';
+
+const SPEED_TARGET_MS = 1;
 
 // Định nghĩa màu cho các group
 const GROUP_CONFIG = {
@@ -79,13 +82,25 @@ const SpeedChart = () => {
           {/* Lưới nền trong suốt hơn */}
           <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
 
+          <ReferenceLine
+            x={SPEED_TARGET_MS}
+            stroke="#f59e0b"
+            strokeDasharray="8 4"
+            strokeWidth={2}
+            label={{
+              value: `${SPEED_TARGET_MS}m/s`,
+              position: 'top',
+              fill: '#fbbf24',
+              fontSize: 16,
+              fontWeight: 700,
+            }}
+          />
+
           {/* Trục X */}
           <XAxis
             type="number"
-            // domain={[0, 2]}: Điểm bắt đầu là 0, điểm kết thúc cố định là 2
-            domain={[0, 2]} 
-            // ticks: Xác định các vạch chia cụ thể nếu bạn muốn (ví dụ 0, 0.5, 1, 1.5, 2)
-            ticks={[0, 0.5, 1, 1.5, 2]}
+            domain={[0, 2]}
+            ticks={[0, 0.5, 1.5, 2]}
             tick={{ fill: '#cbd5e1', fontSize: 14 }}
             axisLine={{ stroke: '#475569' }}
           />

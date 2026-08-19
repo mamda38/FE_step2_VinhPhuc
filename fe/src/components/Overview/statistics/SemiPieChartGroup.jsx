@@ -13,15 +13,17 @@ export default function SemiPieChartGroup({ variant = "standalone" }) {
   const { t } = useTranslation();
   const { data } = useStatisticsLeftSide();
 
-  // Helper function để format chart data (dùng label đã dịch)
-  const formatChartData = (completed, total) => {
-    const incomplete = total - completed;
-    const percentage = total > 0 ? Math.round((completed / total) * 100) : 0;
+  // Backend trả % hoàn thành; phần chưa hoàn thành = 100 - %
+  const formatChartData = (completedPercent) => {
+    const percentage = Math.round(
+      Math.min(100, Math.max(0, Number(completedPercent) || 0))
+    );
+    const incompletePercent = 100 - percentage;
     return {
       percentage,
       chartData: [
-        { name: t("statistics.semiPieCompleted"), value: completed, color: "#3cb170" },
-        { name: t("statistics.semiPieIncomplete"), value: incomplete, color: "#a5b2bd" },
+        { name: t("statistics.semiPieCompleted"), value: percentage, color: "#3cb170" },
+        { name: t("statistics.semiPieIncomplete"), value: incompletePercent, color: "#a5b2bd" },
       ],
     };
   };
@@ -29,19 +31,13 @@ export default function SemiPieChartGroup({ variant = "standalone" }) {
   // Format data cho week (7 ngày)
   const weekData = useMemo(() => {
     if (!data) return null;
-    return formatChartData(
-      data.completed_tasks_by_week || 0,
-      data.total_tasks_by_week || 0
-    );
+    return formatChartData(data.completed_tasks_by_week ?? 0);
   }, [data, t]);
 
   // Format data cho month (30 ngày)
   const monthData = useMemo(() => {
     if (!data) return null;
-    return formatChartData(
-      data.completed_tasks_by_month || 0,
-      data.total_tasks_by_month || 0
-    );
+    return formatChartData(data.completed_tasks_by_month ?? 0);
   }, [data, t]);
 
   const isEmbedded = variant === "embedded";

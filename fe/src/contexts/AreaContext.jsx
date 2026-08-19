@@ -4,6 +4,44 @@ import { useAuth } from '../hooks/useAuth';
 
 const AreaContext = createContext();
 
+function resolveOperatorDashboardGroup(areaId, groupId) {
+  if (Number(areaId) !== 1) return null;
+  const g = Number(groupId);
+  if (g === 2 || g === 4) return g;
+  return null;
+}
+
+function findAreaById(areas, areaId) {
+  return areas.find((a) => Number(a.area_id) === Number(areaId));
+}
+
+function applyOperatorAreaState(areas, user, { setCurrAreaName, setCurrAreaId, setCurrDashboardGroupId, setError }) {
+  const userAreaId = user?.area_id;
+
+  if (userAreaId == null || Number(userAreaId) <= 0) {
+    setError('Operator chưa được gán area_id hợp lệ');
+    setCurrAreaName('');
+    setCurrAreaId(null);
+    setCurrDashboardGroupId(null);
+    return;
+  }
+
+  const userArea = findAreaById(areas, userAreaId);
+  if (!userArea) {
+    setError(`Không tìm thấy area_id=${userAreaId} trong hệ thống`);
+    setCurrAreaName('');
+    setCurrAreaId(null);
+    setCurrDashboardGroupId(null);
+    return;
+  }
+
+  setCurrAreaName(userArea.area_name);
+  setCurrAreaId(userArea.area_id);
+  setCurrDashboardGroupId(
+    resolveOperatorDashboardGroup(userArea.area_id, user?.group_id)
+  );
+}
+
 export const useArea = () => {
   const context = useContext(AreaContext);
   if (!context) {
@@ -56,6 +94,7 @@ export const AreaProvider = ({ children }) => {
       // Reset state hoàn toàn
       setCurrAreaName('');
       setCurrAreaId(null);
+      setCurrDashboardGroupId(null);
       setAreaData([]);
       setError(null);
 
@@ -93,24 +132,13 @@ export const AreaProvider = ({ children }) => {
 
         // Logic khác nhau cho admin và operator
         if (areas && areas.length > 0) {
-          if (isOperator && !isAdmin && auth?.user?.area !== undefined) {
-            // Operator: Sử dụng area từ user data
-            const userAreaId = auth.user.area;
-            console.log('[AreaContext DEBUG] Operator userAreaId:', userAreaId);
-            console.log('[AreaContext DEBUG] Available areas:', areas.map(a => ({ id: a.area_id, name: a.area_name })));
-
-            const userArea = areas.find(a => a.area_id === userAreaId);
-            console.log('[AreaContext DEBUG] User area:', userArea);
-
-            if (userArea) {
-              setCurrAreaName(userArea.area_name);
-              setCurrAreaId(userArea.area_id);
-            } else {
-              // Fallback nếu không tìm thấy area của user
-              const firstArea = areas[0];
-              setCurrAreaName(firstArea.area_name);
-              setCurrAreaId(firstArea.area_id);
-            }
+          if (isOperator && !isAdmin) {
+            applyOperatorAreaState(areas, auth.user, {
+              setCurrAreaName,
+              setCurrAreaId,
+              setCurrDashboardGroupId,
+              setError,
+            });
           } else if (isAdmin) {
             // Admin: Khôi phục area đã chọn từ localStorage theo user
             const storageKey = `selectedAreaId_${auth.user.username}`;
@@ -156,7 +184,7 @@ export const AreaProvider = ({ children }) => {
     };
 
     fetchAreas();
-  }, [auth?.user?.username, isAdmin, isOperator]); // Re-fetch khi user thay đổi
+  }, [auth?.user?.username, auth?.user?.area_id, auth?.user?.group_id, isAdmin, isOperator]);
 
   const value = {
     areaData,
@@ -177,18 +205,13 @@ export const AreaProvider = ({ children }) => {
 
         // Logic khác nhau cho admin và operator khi refetch
         if (areas && areas.length > 0) {
-          if (isOperator && !isAdmin && auth?.user?.area !== undefined) {
-            // Operator: Luôn sử dụng area từ user data
-            const userAreaId = auth.user.area;
-            const userArea = areas.find(a => a.area_id === userAreaId);
-
-            if (userArea) {
-              setCurrAreaName(userArea.area_name);
-              setCurrAreaId(userArea.area_id);
-            } else {
-              setCurrAreaName(areas[0].area_name);
-              setCurrAreaId(areas[0].area_id);
-            }
+          if (isOperator && !isAdmin) {
+            applyOperatorAreaState(areas, auth.user, {
+              setCurrAreaName,
+              setCurrAreaId,
+              setCurrDashboardGroupId,
+              setError,
+            });
           } else if (isAdmin) {
             // Admin: Giữ nguyên area hiện tại nếu vẫn tồn tại
             const currentAreaExists = areas.find(

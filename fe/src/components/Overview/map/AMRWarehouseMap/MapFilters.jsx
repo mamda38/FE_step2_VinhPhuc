@@ -1,8 +1,6 @@
 
-import React, {useEffect, useState} from 'react';
+import React, { useState } from 'react';
 import { Input, AutoComplete, Checkbox } from 'antd';
-import { getCamerasByArea } from '@/services/camera-settings';
-import { useArea } from '@/contexts/AreaContext';
 import { useTranslation } from 'react-i18next';
 
 const MapFilters = ({
@@ -17,31 +15,10 @@ const MapFilters = ({
   showRobots,
   setShowRobots,
 }) => {
-  const [cameras, setCameras] = useState([]);
   const { t } = useTranslation();
-  const { currAreaId } = useArea();
   const [open, setOpen] = useState(false);
 
-  // Tải danh sách camera theo area hiện tại
-  useEffect(() => {
-    const load = async () => {
-      if (!currAreaId) return;
-      try {
-        const data = await getCamerasByArea(currAreaId);
-        setCameras(Array.isArray(data) ? data : []);
-      } catch (e) {
-        console.error('[MapFilters] Lỗi tải camera:', e);
-        setCameras([]);
-      }
-    };
-    load();
-  }, [currAreaId]);
-
-  const options = cameras.map((c) => ({
-    value: c.camera_name, // hiển thị tên trong input khi chọn
-    label: `${c.camera_name} — ${c.camera_path || 'N/A'}`, // label trong dropdown
-    key: c.id || c.camera_name, // đảm bảo unique
-  }));
+  const options = [];
 
   const handleSelect = (value) => {
     setCameraFilter(value);

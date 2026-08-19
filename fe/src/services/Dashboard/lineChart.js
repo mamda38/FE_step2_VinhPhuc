@@ -55,13 +55,9 @@ export const formatLineChartData = (apiResponse) => {
 
     return {
       gio: timeStr,
-      // Dùng utilization làm giá trị hiển thị vì nó là % (giống biểu đồ cũ của bạn)
-      // Hoặc dùng idle/intask tùy nhu cầu
-      "Có tải": parseFloat(intaskPercent.toFixed(2)), // Làm tròn 2 chữ số thập phân
-      "Không tải": parseFloat(idlePercent.toFixed(2)), // Làm tròn 2 chữ số thập phân
+      "Có tải": parseFloat(intaskPercent.toFixed(2)),
+      "Không tải": parseFloat(idlePercent.toFixed(2)),
     };
   });
 };
-
-
 

@@ -42,7 +42,7 @@ export const formatGraphChartData = (apiResponse) => {
         data: list.map((item) => {
           const val = Number(item.intask_percentage ?? 0);
           if (val === 0 || val >= 100) return val;
-          return val + 10;
+          return val;
         }),
       },
     ],

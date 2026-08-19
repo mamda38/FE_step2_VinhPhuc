@@ -33,6 +33,25 @@ class Settings(BaseSettings):
 
     #RCS
     ics_host: str = "192.168.50.39"
+
+    # Redis cache
+    redis_enabled: bool = True
+    redis_url: str = "redis://localhost:6379/0"
+
+    # Celery
+    celery_broker_url: str | None = None
+    celery_result_backend: str | None = None
+    celery_ingestion_queue: str = "ingestion"
+    celery_analytics_queue: str = "analytics"
+    celery_io_queue: str = "io"
+    celery_dashboard_queue: str = "dashboard"
+    celery_task_default_retry_delay: int = 5
+    celery_task_max_retries: int = 3
+    celery_result_expires: int = 3600
+
+    # Runtime switches
+    app_scheduler_enabled: bool = True
+    realtime_events_channel: str = "realtime:events"
     
     class Config:
         env_file = ".env"

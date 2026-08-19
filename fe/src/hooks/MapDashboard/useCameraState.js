@@ -1,102 +1,120 @@
 // fe/src/hooks/MapDashboard/useCameraState.js
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
+import { getCameraStatusUrl, resolveAIApiGroup } from '@/services/mapService';
 
-const normalizeCameraState = (raw) => {
+const LOG_PREFIX = '[useCameraState]';
+
+const normalizeFromICS = (data) => {
   const result = {};
-  Object.entries(raw || {}).forEach(([key, val]) => {
-    // key dạng "camera:Camera066" hoặc "camera:cam299"
-    const match = key.match(/^camera:cam(?:era)?(\d{2,3})$/i);
-    if (!match) return;
-    const idx = parseInt(match[1], 10); // 66, 299, ...
-    const online = val?.status ?? val?.staus ?? false; // fallback nếu backend còn typo "staus"
+  (data || []).forEach((cam) => {
+    const idx = cam.cameraId;
+    if (idx == null) return;
     result[idx] = {
-      online: Boolean(online),
-      last_seen: val?.last_seen,
-      raw: val,
+      online: cam.status === 'Connected' && cam.enable === true,
+      last_seen: cam.updated_at ?? null,
+      raw: cam,
     };
   });
   return result;
 };
 
-export function useCameraState() {
+/**
+ * Hook lấy trạng thái camera.
+ * URL theo nhóm area — cấu hình trong mapService.js → CAMERA_STATUS_API.getStatus
+ * Area không có URL cấu hình: trả về state rỗng (không gọi API)
+ */
+export function useCameraState(areaId = null) {
   const [cameraState, setCameraState] = useState({});
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [refetchKey, setRefetchKey] = useState(0);
+
+  const statusUrl = getCameraStatusUrl(areaId);
+
+  const refetch = useCallback(() => setRefetchKey((k) => k + 1), []);
+
+  const optimisticUpdate = useCallback((cameraId, updates) => {
+    setCameraState((prev) => {
+      const key = Number(cameraId);
+      const existing = prev[key] ?? {};
+      const newRaw = { ...(existing.raw ?? {}), ...updates };
+      return {
+        ...prev,
+        [key]: {
+          ...existing,
+          online: newRaw.status === 'Connected' && newRaw.enable === true,
+          raw: newRaw,
+        },
+      };
+    });
+  }, []);
 
   useEffect(() => {
-    let eventSource = null;
-    
-    try {
-      setLoading(true);
-      setError(null);
-      
-      // Tạo SSE connection
-      const baseURL = import.meta.env.VITE_API_URL;
-      const sseUrl = `${baseURL}/camera-event`;
-      eventSource = new EventSource(sseUrl);
-      
-      eventSource.onopen = () => {
-        console.log('SSE connection opened');
-        setLoading(false);
-      };
-      
-      eventSource.onmessage = (event) => {
-        try {
-          const data = JSON.parse(event.data);
-          
-          if (data.type === 'initial') {
-            // Nhận initial snapshot
-            const normalized = normalizeCameraState(data.data);
-            setCameraState(normalized);
-            setLoading(false);
-          } else if (data.type === 'update') {
-            // Nhận update từng camera
-            const cameraId = data.camera_id;
-            const match = cameraId.match(/^Camera(\d{2,3})$/i);
-            if (match) {
-              const idx = parseInt(match[1], 10);
-              setCameraState(prev => ({
-                ...prev,
-                [idx]: {
-                  online: Boolean(data.status),
-                  last_seen: data.last_seen,
-                  raw: { status: data.status, last_seen: data.last_seen }
-                }
-              }));
-            }
-          }
-        } catch (err) {
-          console.error('Error parsing SSE message:', err);
-        }
-      };
-      
-      eventSource.onerror = (err) => {
-        console.error('SSE error:', err);
-        setError('Lỗi kết nối SSE');
-        setLoading(false);
-        // Tự động reconnect sau 3 giây
-        if (eventSource) {
-          eventSource.close();
-        }
-        setTimeout(() => {
-          // Reconnect sẽ được trigger bởi useEffect cleanup và re-run
-        }, 3000);
-      };
-      
-    } catch (err) {
-      console.error('Error setting up SSE:', err);
-      setError(err.message || 'Lỗi khi khởi tạo SSE');
+    const apiGroup = resolveAIApiGroup(areaId);
+    console.log(`${LOG_PREFIX} areaId=${areaId}, apiGroup=${apiGroup ?? 'null'}, statusUrl=${statusUrl ?? '(empty — không gọi API)'}`);
+
+    if (!statusUrl) {
+      console.warn(
+        `${LOG_PREFIX} Bỏ qua fetch — chưa cấu hình URL trong mapService.js → CAMERA_STATUS_API.getStatus.${apiGroup ?? '?'}`
+      );
+      setCameraState({});
       setLoading(false);
+      setError(null);
+      return;
     }
-    
-    // Cleanup khi component unmount
-    return () => {
-      if (eventSource) {
-        eventSource.close();
-        console.log('SSE connection closed');
+
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+
+    const fetchStatus = async () => {
+      const startedAt = Date.now();
+      console.log(`${LOG_PREFIX} → GET ${statusUrl}`);
+
+      try {
+        const res = await fetch(statusUrl, {
+          signal: AbortSignal.timeout(8000),
+        });
+        console.log(`${LOG_PREFIX} ← HTTP ${res.status} (${Date.now() - startedAt}ms)`);
+
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const json = await res.json();
+        if (cancelled) return;
+
+        console.log(`${LOG_PREFIX} Response:`, {
+          code: json?.code,
+          desc: json?.desc,
+          dataLength: Array.isArray(json?.data) ? json.data.length : 'not array',
+          sample: Array.isArray(json?.data) ? json.data[0] : json?.data,
+        });
+
+        if (json.code === 1000 && Array.isArray(json.data)) {
+          const normalized = normalizeFromICS(json.data);
+          const onlineCount = Object.values(normalized).filter((c) => c.online).length;
+          console.log(
+            `${LOG_PREFIX} ✅ Parsed ${Object.keys(normalized).length} camera(s), online=${onlineCount}`,
+            normalized
+          );
+          setCameraState(normalized);
+        } else {
+          console.warn(
+            `${LOG_PREFIX} ⚠️ Response không hợp lệ — cần code=1000 và data là mảng. Nhận:`,
+            { code: json?.code, dataType: typeof json?.data }
+          );
+        }
+        setLoading(false);
+      } catch (err) {
+        if (!cancelled) {
+          console.error(`${LOG_PREFIX} ❌ fetch error (${Date.now() - startedAt}ms):`, err);
+          setError(err.message || 'Lỗi kết nối camera status');
+          setLoading(false);
+        }
       }
     };
-  }, []); // Chỉ chạy một lần khi mount
 
-  return { cameraState, loading, error };
+    fetchStatus();
+    return () => { cancelled = true; };
+  }, [areaId, statusUrl, refetchKey]);
+
+  return { cameraState, loading, error, refetch, optimisticUpdate };
 }

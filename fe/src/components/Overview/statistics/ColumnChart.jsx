@@ -109,6 +109,7 @@ const ColumnChart = () => {
           {/* Trục Y - số liệu trực tiếp */}
           <YAxis
             domain={[0, maxTotalValue]}
+            ticks={[0, 25, 50, 75]}
             tickFormatter={(value) => formatValue(value)}
             tick={{ fill: '#cbd5e1', fontSize: 20, fontWeight: 500 }}
             axisLine={{ stroke: '#475569' }}

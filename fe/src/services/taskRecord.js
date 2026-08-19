@@ -109,6 +109,13 @@ export async function getTaskDetailsLongDuration({ threshold = 300, page = 1, li
     return response.data ?? {};
 }
 
+export async function getAnalyzeStartTarget({ page = 1, limit = 50, area_id } = {}) {
+    const params = { page, limit };
+    if (area_id) params.area_id = area_id;
+    const response = await api.get("/task-details/analyze-start-target", { params });
+    return response.data ?? {};
+}
+
 export async function getTaskRecord({ page = 1, limit = 20, filter = {} }) {
     try {
         const params = {

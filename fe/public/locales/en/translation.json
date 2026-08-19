@@ -39,7 +39,16 @@
     "clickForDetails": "Click for details",
     "payloadLabel": "Payload:",
     "payloadLoaded": "Loaded",
-    "payloadUnloaded": "Unloaded"
+    "payloadUnloaded": "Unloaded",
+    "cameraEnable": "Enabled",
+    "cameraRunningOnClient": "Running On Client",
+    "boolYes": "Yes",
+    "boolNo": "No",
+    "scmShelf": "Shelf",
+    "scmState": "State",
+    "scmEnable": "Enable",
+    "shelfFull": "IN STOCK",
+    "shelfEmpty": "EMPTY"
   },
   "route": {
     "all": "All",
@@ -257,7 +266,7 @@
     "enterNextEndValue": "Enter next end value",
     "cancel": "Cancel",
     "confirm": "Confirm",
-    "cameraName": "Camera name",
+    "cameraName": "Camera ID",
     "rtspUrl": "RTSP URL",
     "addCamera": "Add camera",
     "savingCameras": "Saving cameras",
@@ -372,7 +381,25 @@
     "filterStatusAll": "All",
     "filterStatusCompleted": "Completed",
     "filterStatusCancel": "Cancelled",
-    "filterStatusFailed": "Failed"
+    "filterStatusFailed": "Failed",
+    "tabTasks": "Tasks",
+    "tabAnalysis": "Analysis",
+    "analysisDescription": "Summary by route — last task time and number of tasks completed today (06:00 – 23:30)",
+    "errorLoad": "Unable to load data",
+    "errorLoadAnalysis": "Unable to load analysis data",
+    "retry": "Retry",
+    "noTasks": "No tasks found",
+    "noTasksFiltered": "No tasks match the current filter",
+    "noAnalysisData": "No analysis data available"
+  },
+  "taskAnalysis": {
+    "startTarget": "Route",
+    "latestTime": "Last Task Time",
+    "countToday": "Tasks Today",
+    "orderId": "Order ID",
+    "deviceNum": "Device",
+    "totalDuration": "Total Duration",
+    "fromTo": "Time Range"
   },
   "task": {
     "title": "Tasks",
@@ -399,6 +426,11 @@
     "offline": "Offline",
     "robotName": "Robot Name",
     "id": "ID",
+    "state": "Status",
+    "state_in_task": "In Task",
+    "state_idle": "Idle",
+    "state_charging": "Charging",
+    "state_offline": "Offline",
     "speed": "Speed",
     "battery": "Battery (%)"
   },

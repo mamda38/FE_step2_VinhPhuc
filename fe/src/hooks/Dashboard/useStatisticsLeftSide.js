@@ -14,6 +14,10 @@ export function useStatisticsLeftSide() {
   const fetchData = useCallback(async () => {
     try {
       const response = await getTaskStatistics(currAreaId, currDashboardGroupId);
+      console.log("[useStatisticsLeftSide] /task-dashboard response", {
+        areaId: currAreaId,
+        data: response,
+      });
       setData(response);
     } catch (err) {
       console.error("[useStatisticsLeftSide] Error fetching data:", err);
