@@ -16,6 +16,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useArea } from "@/contexts/AreaContext";
 import { useTranslation } from "react-i18next";
 import LanguageSwitcher from "./LanguageSwitcher";
+import HealthAlarmBadge from "@/features/healthAlarm/HealthAlarmBadge";
 
 const navigation = [
   { nameKey: "navigation.dashboard", href: "/dashboard", icon: Home },
@@ -293,6 +294,7 @@ export default function DashboardLayout({ children }) {  // Bỏ interface, dùn
                 {dashboardRouteLabel}
               </span>
             )}
+            {isDashboardPage && <HealthAlarmBadge user={auth.user} />}
             <LanguageSwitcher />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>

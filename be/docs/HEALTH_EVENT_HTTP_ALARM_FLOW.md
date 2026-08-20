@@ -1,11 +1,11 @@
-# Health Event → Modbus TCP Alarm Flow
+# Health Event → HTTP Alarm Flow
 
 ## 1. Mục tiêu
 
-Tài liệu này mô tả luồng xử lý cảnh báo đèn/còi Modbus TCP cho 4 area dựa trên health event của camera và client.
+Tài liệu này mô tả luồng xử lý cảnh báo đèn/còi HTTP cho 4 area dựa trên health event của camera và client.
 
 - Mỗi camera có một area cố định trong file cấu hình `camera_id → area`.
-- Mỗi area tương ứng với một bộ đèn/còi Modbus TCP.
+- Mỗi area tương ứng với một bộ đèn/còi có HTTP controller riêng.
 - Client không có area cố định. Area bị ảnh hưởng được suy ra từ các camera mà client quản lý ngay trước khi mất kết nối.
 - Trạng thái cảnh báo logic được giữ đến khi nhận event `CONNECTED` tương ứng.
 - Đèn và còi của một area luôn đi cùng nhau, bật theo chu kỳ 30 giây rồi tự tắt; chúng không phải là bản sao trực tiếp của trạng thái cảnh báo logic.
@@ -29,7 +29,7 @@ flowchart TD
     G -- Không --> G1[Ghi log ERROR, không bật area]
     G -- Có --> H[Tạo alarm episode camera:ID trong MongoDB]
     H --> H1[Lưu area và trạng thái ACTIVE]
-    H1 --> H2[Đưa yêu cầu cảnh báo area vào hàng đợi Modbus]
+    H1 --> H2[Đưa yêu cầu cảnh báo area vào worker output]
 
     E -- CAMERA_CONNECTED --> I[Tìm cảnh báo active camera:ID]
     I --> J[Cập nhật episode thành RESOLVED và lưu resolved_at]
@@ -43,7 +43,7 @@ flowchart TD
     O -- Không --> O1[Ghi log ERROR, không bật area]
     O -- Có --> P[Tạo alarm episode client:ID trong MongoDB]
     P --> Q[Lưu snapshot area và trạng thái ACTIVE]
-    Q --> Q1[Đưa yêu cầu cảnh báo các area vào hàng đợi Modbus]
+    Q --> Q1[Đưa yêu cầu cảnh báo các area vào worker output]
 
     E -- CLIENT_CONNECTED --> R[Đọc snapshot area của client:ID]
     R --> S[Cập nhật episode thành RESOLVED và lưu resolved_at]
@@ -61,7 +61,7 @@ flowchart TD
     W --> X[Trả HTTP success]
 ```
 
-Việc ghi MongoDB và deduplicate thuộc luồng nhận HTTP. Việc điều khiển Modbus được tách sang worker/hàng đợi nội bộ để lỗi thiết bị Modbus không làm Health Service gửi lại cùng một health event.
+Việc ghi MongoDB và deduplicate thuộc luồng nhận health event. Việc gửi HTTP đến bộ đèn/còi được tách sang worker nội bộ để lỗi thiết bị không làm Health Service gửi lại cùng một event.
 
 ## 3. Luồng điều khiển đèn/còi 30 giây
 
@@ -73,13 +73,13 @@ flowchart TD
     B -- Có --> B1[Bỏ qua, không reset thời gian]
     B -- Không --> C[Đặt alarm_until = now + 30 giây]
     C --> D{Đèn/còi đang ON?}
-    D -- Không --> E[Gửi Modbus ON cho đèn và còi]
+    D -- Không --> E[Gửi HTTP GET /AllOn]
     D -- Có --> F[Giữ ON và cập nhật alarm_until]
     E --> G[Theo dõi deadline]
     F --> G
     G --> H{Đã tới alarm_until?}
     H -- Chưa --> G
-    H -- Rồi --> I[Gửi Modbus OFF cho đèn và còi]
+    H -- Rồi --> I[Gửi HTTP GET /AllOff]
     I --> J[Lưu output_state = OFF]
 ```
 
@@ -96,20 +96,20 @@ sequenceDiagram
     participant HS as Health Service
     participant AC as Alarm Controller
     participant MAP as Camera-Area Config
-    participant MB as Modbus Devices
+    participant OUT as HTTP Alarm Outputs
 
     HS->>AC: CLIENT_DISCONNECTED client:3, last_camera_ids=[10,11,12]
     AC->>MAP: Tra area của camera 10, 11, 12
     MAP-->>AC: AREA_01, AREA_01, AREA_03
     AC->>AC: Lưu MongoDB snapshot client:3=[AREA_01, AREA_03]
-    AC->>MB: Bật AREA_01 và AREA_03
+    AC->>OUT: GET /AllOn cho AREA_01 và AREA_03
 
     Note over AC: Camera có thể được phân tải lại trong thời gian client lỗi
 
     HS->>AC: CLIENT_CONNECTED client:3
     AC->>AC: Đọc snapshot client:3 từ MongoDB
     AC->>AC: Cập nhật episode thành RESOLVED
-    Note over MB: Đèn/còi vẫn tự tắt theo deadline 30 giây
+    Note over OUT: Đèn/còi vẫn tự tắt theo deadline 30 giây
 ```
 
 Không dùng danh sách camera trong `CLIENT_CONNECTED` để quyết định area cần clear, vì danh sách đó có thể đã thay đổi sau failover.
@@ -175,22 +175,22 @@ Tạo unique index cho `event_id`. Thời gian lưu receipt có thể cấu hìn
 
 | Event | Hành động |
 |---|---|
-| `CAMERA_DISCONNECTED` | Tra area cố định, tạo history `ACTIVE` và kích hoạt chu kỳ Modbus 30 giây |
+| `CAMERA_DISCONNECTED` | Tra area cố định, tạo history `ACTIVE` và kích hoạt HTTP output 30 giây |
 | `CAMERA_CONNECTED` | Cập nhật history camera thành `RESOLVED` |
-| `CLIENT_DISCONNECTED` | Ánh xạ camera sang area, lưu snapshot trong history và kích hoạt chu kỳ Modbus 30 giây cho từng area |
+| `CLIENT_DISCONNECTED` | Ánh xạ camera sang area, lưu snapshot và kích hoạt HTTP output 30 giây cho từng area |
 | `CLIENT_CONNECTED` | Dùng snapshot đã lưu và cập nhật history client thành `RESOLVED` |
 
 Các event trong batch phải được xử lý đúng thứ tự. Ví dụ, batch chứa `DISCONNECTED → CONNECTED` phải tạo rồi xóa cảnh báo, để trạng thái cuối cùng là connected.
 
-## 7. Chống duplicate và ghi Modbus
+## 7. Chống duplicate và gửi HTTP output
 
 - Deduplicate bằng `events[i].event_id`, không dùng `event_id` của batch.
 - Tạo unique index MongoDB cho `health_event_receipts.event_id`.
 - Event duplicate không tạo history mới và không reset bộ đếm 30 giây.
 - Chỉ event disconnect hợp lệ, chưa xử lý mới được reset `alarm_until` của area.
-- Nếu ghi Modbus thất bại, giữ nguyên lịch sử trong MongoDB và retry lệnh output; không làm mất event health.
+- Nếu HTTP request thất bại, giữ nguyên lịch sử trong MongoDB và retry lệnh output; không làm mất event health.
 - Nếu lệnh ON vẫn chưa gửi thành công khi đã quá `alarm_until`, bỏ lệnh ON quá hạn và bảo đảm output được đưa về OFF.
-- Một thiết bị Modbus mất kết nối phải được ghi log/monitor riêng, tránh nhầm với trạng thái camera hoặc client.
+- Một HTTP controller mất kết nối phải được ghi log/monitor riêng, tránh nhầm với trạng thái camera hoặc client.
 
 ## 8. Phục hồi sau khi backend restart
 
@@ -199,7 +199,7 @@ flowchart TD
     A[Backend khởi động] --> B[Kết nối MongoDB]
     B --> C[Đọc các history có status ACTIVE]
     C --> D[Khôi phục resource và snapshot area logic]
-    D --> E[Gửi Modbus OFF cho cả 4 area]
+    D --> E[Gửi HTTP GET /AllOff cho output đã enable]
     E --> F[Đặt output_state của 4 area = OFF]
     F --> G[Không phát lại cảnh báo cũ]
     G --> H[Chờ health event mới]
@@ -239,11 +239,11 @@ Mỗi dòng lịch sử nên hiển thị tối thiểu:
 5. Lưu history, trạng thái active, snapshot area của client và event receipt trong MongoDB.
 6. Sau backend restart: khôi phục trạng thái logic, tắt output của cả 4 area và không phát lại cảnh báo cũ.
 
-## 11. Cấu hình Modbus bổ sung sau
+## 11. Cấu hình HTTP output
 
-| Area | IP | Port | Slave/Device ID | Coil/Register | ON value | OFF value |
-|---|---|---|---|---|---|---|
-| `AREA_01` |  |  |  |  |  |  |
-| `AREA_02` |  |  |  |  |  |  |
-| `AREA_03` |  |  |  |  |  |  |
-| `AREA_04` |  |  |  |  |  |  |
+| Area | Base URL | ON path | OFF path | Enabled |
+|---|---|---|---|---|
+| `AREA_01` | `http://192.168.1.72` | `/AllOn` | `/AllOff` | `true` |
+| `AREA_02` |  | `/AllOn` | `/AllOff` | `false` |
+| `AREA_03` |  | `/AllOn` | `/AllOff` | `false` |
+| `AREA_04` |  | `/AllOn` | `/AllOff` | `false` |

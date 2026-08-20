@@ -11,11 +11,12 @@ import sys
 import os
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from shared import setup_logger
-import asyncio
+# import asyncio  # Disabled: only used to preload the YOLO model.
 from app.core.config import settings
-from app.api import auth, users, permissions, agv_dashboard, websocket, node, roles, area, caller, notification, camera, task_status, monitor, route, agv_websocket, vhl_api
+from app.api import auth, users, permissions, websocket, node, roles, area, caller, notification, camera, task_status, monitor, route, agv_websocket, vhl_api
+# from app.api import agv_dashboard  # Disabled: dashboard tasks require Celery/Redis.
 from app.core.database import connect_to_mongo, close_mongo_connection
-from app.core.redis import connect_to_redis, close_redis_connection
+# from app.core.redis import connect_to_redis, close_redis_connection
 from app.scheduler.agv_scheduler import start_scheduler as start_agv_scheduler, shutdown_scheduler as shutdown_agv_scheduler
 from app.scheduler.clean_up_scheduler import start_scheduler as start_cleanup_scheduler, shutdown_scheduler as shutdown_cleanup_scheduler
 from app.routers.parts_summary import router as parts_router
@@ -26,6 +27,7 @@ from app.routers.update_part_with_log import router as update_part_log_router
 from app.routers.maintenance_check import router as maintenance_check_router
 from app.routers.update_amr_name import router as update_amr_name_router
 from app.routers.pdf import router as pdf_router
+from app.health_alarm.router import router as health_alarm_router
 from app.services.role_service import initialize_default_permissions, initialize_default_roles
 from app.services.notification_service import notification_service
 from app.services.heartbeat_service import websocket_heartbeat_service
@@ -33,7 +35,7 @@ from app.services.task_service import task_service
 from app.services.websocket_service import manager as websocket_manager
 from app.services.modbusTCP_service import modbus_device_manager
 from app.services.VHL_service import vhl_service
-from app.services.realtime_event_bridge import realtime_event_bridge
+# from app.services.realtime_event_bridge import realtime_event_bridge  # Requires Redis.
 from app.services.nearest_manager import nearest_manager
 
 logger = setup_logger("camera_ai_app", "INFO", "app")
@@ -44,11 +46,13 @@ async def lifespan(app: FastAPI):
     # Startup
     logger.info("Starting CameraAI Backend...")
     await connect_to_mongo(settings.mongo_url, settings.mongo_db)
-    await connect_to_redis()
+    # Redis is not used in this deployment.
+    # await connect_to_redis()
     await nearest_manager.start()
     logger.info("Nearest manager started")
-    await realtime_event_bridge.start()
-    logger.info("Realtime event bridge started")
+    # Redis realtime bridge is disabled with Redis.
+    # await realtime_event_bridge.start()
+    # logger.info("Realtime event bridge started")
     
     # Khởi tạo default permissions và roles (nếu chưa có)
     try:
@@ -80,13 +84,14 @@ async def lifespan(app: FastAPI):
     await vhl_service.start()
     logger.info("VHL service started")
 
-    try:
-        from app.services import camera_service
-        loop = asyncio.get_event_loop()
-        await loop.run_in_executor(None, camera_service.get_yolo_model)
-        logger.info("YOLO model loaded at startup")
-    except Exception as e:
-        logger.error(f"Failed to preload YOLO model: {e}")
+    # YOLO is not used in this deployment; do not load the ONNX model at startup.
+    # try:
+    #     from app.services import camera_service
+    #     loop = asyncio.get_event_loop()
+    #     await loop.run_in_executor(None, camera_service.get_yolo_model)
+    #     logger.info("YOLO model loaded at startup")
+    # except Exception as e:
+    #     logger.error(f"Failed to preload YOLO model: {e}")
     yield
     
     # Shutdown - Thứ tự quan trọng: đóng connections trước, sau đó stop services
@@ -99,8 +104,8 @@ async def lifespan(app: FastAPI):
     # 2. Đóng tất cả WebSocket connections
     await websocket_manager.disconnect_all()
     logger.info("All WebSocket connections closed")
-    await realtime_event_bridge.stop()
-    logger.info("Realtime event bridge stopped")
+    # await realtime_event_bridge.stop()
+    # logger.info("Realtime event bridge stopped")
     
     # 3. Dừng các background services (notification và task service)
     await notification_service.stop()
@@ -122,8 +127,8 @@ async def lifespan(app: FastAPI):
         logger.info("Schedulers stopped")
     
     # 5. Đóng database/cache connections cuối cùng
-    await close_redis_connection()
-    logger.info("Redis connection closed")
+    # await close_redis_connection()
+    # logger.info("Redis connection closed")
     await close_mongo_connection()
     logger.info("MongoDB connection closed")
     
@@ -155,7 +160,8 @@ app.include_router(area.router, prefix="/areas", tags=["Area Management"])
 app.include_router(route.router, prefix="/routes", tags=["Route Management"])
 app.include_router(node.router, prefix="/nodes", tags=["Node Management"])
 app.include_router(camera.router, prefix="/cameras", tags=["Camera Management"])
-app.include_router(agv_dashboard.router, tags=["AGV Dashboard"])
+# Disabled because these endpoints dispatch Celery tasks through Redis.
+# app.include_router(agv_dashboard.router, tags=["AGV Dashboard"])
 app.include_router(websocket.router, tags=["WebSocket"])
 app.include_router(agv_websocket.router, tags=["WebSocket"])
 app.include_router(caller.router, prefix="/caller", tags=["Caller"])
@@ -177,6 +183,7 @@ app.include_router(notification.router, tags=["Notification"])
 app.include_router(task_status.router, tags=["Task Status"])
 app.include_router(monitor.router, prefix="/monitor", tags=["Monitor Management"])
 app.include_router(vhl_api.router, prefix="/vhl", tags=["VHL API"])
+app.include_router(health_alarm_router)
 
 
 @app.get("/")

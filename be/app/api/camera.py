@@ -12,7 +12,7 @@ from app.services.camera_service import (
     get_camera_count_by_area,
     generate_frames_from_rtsp,
     get_cameras_by_group,
-    get_detected_stream,
+    # get_detected_stream,  # Disabled: YOLO/model inference is not used.
 )
 from shared.logging import get_logger
 from typing import List
@@ -227,24 +227,30 @@ async def get_cameras_by_group_endpoint(
             detail="Internal server error"
         )
 
-@router.get("/{camera_name}/detected", response_model=None)
-async def get_detected_stream_endpoint(
-    camera_name: str,
-):
-    """Lấy stream detected từ camera. Khi FE đóng (abort fetch), connection đóng và stream tự dừng."""
-    try:
-        stream_gen = await get_detected_stream(camera_name)
-        if stream_gen is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Camera not found")
-        return StreamingResponse(
-            stream_gen,
-            media_type="multipart/x-mixed-replace; boundary=frame"
-        )
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error getting detected stream for camera {camera_name}: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Internal server error"
-        )
+# Disabled: this endpoint lazily loads the YOLO/ONNX model.
+# @router.get("/{camera_name}/detected", response_model=None)
+# async def get_detected_stream_endpoint(
+#     camera_name: str,
+# ):
+#     """Lấy stream detected từ camera."""
+#     try:
+#         stream_gen = await get_detected_stream(camera_name)
+#         if stream_gen is None:
+#             raise HTTPException(
+#                 status_code=status.HTTP_404_NOT_FOUND,
+#                 detail="Camera not found",
+#             )
+#         return StreamingResponse(
+#             stream_gen,
+#             media_type="multipart/x-mixed-replace; boundary=frame",
+#         )
+#     except HTTPException:
+#         raise
+#     except Exception as e:
+#         logger.error(
+#             f"Error getting detected stream for camera {camera_name}: {str(e)}"
+#         )
+#         raise HTTPException(
+#             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+#             detail="Internal server error",
+#         )

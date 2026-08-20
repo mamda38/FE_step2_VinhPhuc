@@ -1,0 +1,30 @@
+{
+  "AREA_01": {
+    "enabled": true,
+    "base_url": "http://192.168.1.72",
+    "on_path": "/AllOn",
+    "off_path": "/AllOff",
+    "timeout_seconds": 3
+  },
+  "AREA_02": {
+    "enabled": false,
+    "base_url": null,
+    "on_path": "/AllOn",
+    "off_path": "/AllOff",
+    "timeout_seconds": 3
+  },
+  "AREA_03": {
+    "enabled": false,
+    "base_url": null,
+    "on_path": "/AllOn",
+    "off_path": "/AllOff",
+    "timeout_seconds": 3
+  },
+  "AREA_04": {
+    "enabled": false,
+    "base_url": null,
+    "on_path": "/AllOn",
+    "off_path": "/AllOff",
+    "timeout_seconds": 3
+  }
+}
