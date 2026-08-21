@@ -1,7 +1,7 @@
 {
   "AREA_01": {
     "enabled": true,
-    "base_url": "http://192.168.1.72",
+    "base_url": "http://192.168.1.73",
     "on_path": "/AllOn",
     "off_path": "/AllOff",
     "timeout_seconds": 3

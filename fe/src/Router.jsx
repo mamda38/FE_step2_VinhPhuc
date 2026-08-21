@@ -6,7 +6,7 @@ import PrivateRoute from "./components/PrivateRoute.jsx";
 import Dashboard from "./pages/DashBoard.jsx";
 import Analytics from "./pages/Analytics.jsx";
 import TaskManagement from "./pages/TaskManagement.jsx";
-import Notification from "./pages/Notification.jsx";
+import HealthAlarmHistoryPage from "./features/healthAlarm/HealthAlarmHistoryPage.jsx";
 import Users from "./pages/Users.jsx";
 import Settings from "./pages/Settings.jsx";
 import LoginPage from "./pages/Login.jsx";
@@ -74,7 +74,7 @@ const routes = [
   },
   {
     path: "/notification",
-    element: withPrivate(withAdminLayout(<Notification />), ["admin", "operator"]),
+    element: withPrivate(withAdminLayout(<HealthAlarmHistoryPage />), ["admin", "operator"]),
   },
   {
     path: "/users",

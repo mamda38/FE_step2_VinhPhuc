@@ -264,9 +264,18 @@ export function useHealthAlarmNotifications(user) {
     return count + Number(isUnread);
   }, 0);
 
+  const unreadActiveCount = episodes.reduce((count, episode) => {
+    if (episode.status !== "ACTIVE") return count;
+    const isUnread = getEpisodeDisconnectEventIds(episode).some(
+      (eventId) => !readEventIds.has(eventId)
+    );
+    return count + Number(isUnread);
+  }, 0);
+
   return {
     episodes,
     unreadCount,
+    unreadActiveCount,
     loading,
     error,
     connectionStatus,

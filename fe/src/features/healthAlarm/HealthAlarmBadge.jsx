@@ -147,6 +147,7 @@ export default function HealthAlarmBadge({ user }) {
   const {
     episodes,
     unreadCount,
+    unreadActiveCount,
     loading,
     error,
     connectionStatus,
@@ -163,6 +164,10 @@ export default function HealthAlarmBadge({ user }) {
     if (nextOpen) markAllRead();
   };
 
+  // Keep the trigger mounted while its popover is open so the user can read
+  // the details. Once it closes, hide it if every active alarm has been read.
+  if (!open && unreadActiveCount === 0) return null;
+
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
@@ -173,14 +178,12 @@ export default function HealthAlarmBadge({ user }) {
           aria-label={copy.openLabel}
           className="fixed bottom-4 right-4 z-40 h-14 w-14 overflow-visible rounded-full border-4 border-white/90 bg-gradient-to-br from-red-400 via-red-500 to-red-700 text-white shadow-[0_0_0_5px_rgba(239,68,68,0.18),0_8px_28px_rgba(220,38,38,0.55)] transition-transform hover:scale-105 hover:bg-red-600 lg:bottom-6 lg:right-6 lg:h-16 lg:w-16"
         >
-          {(activeCount > 0 || unreadCount > 0) && (
-            <span className="pointer-events-none absolute inset-0 -z-10 animate-ping rounded-full bg-red-500/35" />
-          )}
+          <span className="pointer-events-none absolute inset-0 -z-10 animate-ping rounded-full bg-red-500/35" />
           <span className="pointer-events-none absolute inset-1 rounded-full border border-white/35" />
-          <Siren className={`relative h-7 w-7 lg:h-8 lg:w-8 ${unreadCount > 0 ? "animate-pulse" : ""}`} />
-          {unreadCount > 0 && (
+          <Siren className="relative h-7 w-7 animate-pulse lg:h-8 lg:w-8" />
+          {unreadActiveCount > 0 && (
             <span className="absolute -right-2 -top-2 inline-flex min-h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1 text-[11px] font-bold leading-none text-white shadow-lg ring-2 ring-white">
-              {unreadCount > 99 ? "99+" : unreadCount}
+              {unreadActiveCount > 99 ? "99+" : unreadActiveCount}
             </span>
           )}
         </Button>
