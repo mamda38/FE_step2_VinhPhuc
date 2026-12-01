@@ -131,10 +131,10 @@ def service_parts():
     output = FakeOutputManager()
     mapping = CameraAreaMapping(
         {
-            "AREA_01": [10, 11],
-            "AREA_02": [],
-            "AREA_03": [12],
-            "AREA_04": [],
+            "DCC": [10, 11],
+            "MS2-1": [],
+            "MS2-2": [12],
+            "PA": [],
         }
     )
     service = HealthAlarmService(repository, mapping, output)
@@ -156,7 +156,7 @@ async def test_camera_disconnect_duplicate_and_connect(service_parts):
     assert first.processed == 1
     assert duplicate.duplicate == 1
     assert connected.processed == 1
-    assert output.triggers == [["AREA_01"]]
+    assert output.triggers == [["DCC"]]
     assert repository.history[0]["status"] == "RESOLVED"
     assert "camera:10" not in repository.active
 
@@ -177,10 +177,10 @@ async def test_client_uses_last_camera_ids_and_keeps_partial_mapping(service_par
     )
 
     assert response.processed == 1
-    assert response.results[0].areas == ["AREA_01", "AREA_03"]
+    assert response.results[0].areas == ["DCC", "MS2-2"]
     assert response.results[0].missing_camera_ids == [999]
-    assert repository.active["client:3"]["areas"] == ["AREA_01", "AREA_03"]
-    assert output.triggers == [["AREA_01", "AREA_03"]]
+    assert repository.active["client:3"]["areas"] == ["DCC", "MS2-2"]
+    assert output.triggers == [["DCC", "MS2-2"]]
 
 
 @pytest.mark.asyncio
@@ -212,4 +212,4 @@ async def test_disconnect_then_connect_in_same_batch_finishes_resolved(service_p
 
     assert response.processed == 2
     assert repository.history[0]["status"] == "RESOLVED"
-    assert output.triggers == [["AREA_01"]]
+    assert output.triggers == [["DCC"]]

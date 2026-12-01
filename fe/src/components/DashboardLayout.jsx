@@ -30,13 +30,6 @@ const navigation = [
   { nameKey: "navigation.maintain", href: "/maintain", icon: Wrench },
 ];
 
-const OPERATOR_HIDDEN_NAV = [
-  'navigation.areaManagement',
-  'navigation.userManagement',
-  'navigation.settings',
-  'navigation.maintain',
-];
-
 export default function DashboardLayout({ children }) {  // Bỏ interface, dùng { children }
   const location = useLocation();
   const pathname = location.pathname;
@@ -68,17 +61,18 @@ export default function DashboardLayout({ children }) {  // Bỏ interface, dùn
   const isDashboardPage = pathname === '/dashboard';
   const showRouteSelect = isDashboardPage && (Number(currAreaId) === 1);
   const dashboardRouteLabel = currDashboardGroupId == null ? t('route.all') : (currDashboardGroupId === 2 ? 'MS' : currDashboardGroupId === 4 ? 'PA' : String(currDashboardGroupId));
-
-  // Lọc menu dựa trên role
   const isOperatorOnly = auth.user?.roles?.includes('operator') && !isAdmin;
   const showOperatorRouteLabel = isOperatorOnly && isDashboardPage && Number(currAreaId) === 1 && (currDashboardGroupId === 2 || currDashboardGroupId === 4);
+  // Lọc menu dựa trên role
   const filteredNavigation = navigation.filter(item => {
-    if (isAdmin) {
+    // Admin/Superuser: Hiển thị tất cả menu
+    if (auth.user?.roles?.includes('admin') || auth.user?.roles?.includes('superuser')) {
       return true;
     }
 
-    if (isOperatorOnly) {
-      return !OPERATOR_HIDDEN_NAV.includes(item.nameKey);
+    // Operator: Ẩn Area Management và Settings
+    if (auth.user?.roles?.includes('operator')) {
+      return !['navigation.areaManagement'].includes(item.nameKey);
     }
     return true;
   });
@@ -294,7 +288,7 @@ export default function DashboardLayout({ children }) {  // Bỏ interface, dùn
                 {dashboardRouteLabel}
               </span>
             )}
-            {isDashboardPage && <HealthAlarmBadge user={auth.user} />}
+            {isDashboardPage && <HealthAlarmBadge user={auth.user} placement="header" />}
             <LanguageSwitcher />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>

@@ -7,6 +7,7 @@ from bson import ObjectId
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
 from app.core.database import get_collection
+from app.health_alarm.config import CameraAreaMapping
 from app.health_alarm.schemas import HealthEvent
 
 
@@ -37,8 +38,12 @@ def serialize_mongo(value: Any) -> Any:
 
 
 class AlarmRepository:
-    def __init__(self, retention_days: int = 90) -> None:
+    def __init__(
+        self, retention_days: int = 90,
+        camera_mapping: CameraAreaMapping | None = None,
+    ) -> None:
         self.retention = timedelta(days=retention_days)
+        self.camera_mapping = camera_mapping
 
     @property
     def history(self):
@@ -47,6 +52,26 @@ class AlarmRepository:
     @property
     def receipts(self):
         return get_collection(RECEIPTS_COLLECTION)
+
+    def _serialize_history(self, document: dict[str, Any]) -> dict[str, Any]:
+        result = serialize_mongo(document)
+        # Receipt time is distinct from the source's disconnect timestamp.
+        result["last_disconnect_received_at"] = serialize_mongo(
+            document.get("last_disconnect_received_at")
+            or (document.get("updated_at") if document.get("status") == "ACTIVE" else None)
+            or document.get("created_at")
+        )
+        if (
+            self.camera_mapping is not None
+            and document.get("status") == "ACTIVE"
+            and document.get("resource_type") == "camera"
+            and any(area not in self.camera_mapping.area_to_camera_ids for area in document.get("areas", []))
+        ):
+            current_area = self.camera_mapping.area_for_camera(document["resource_id"])
+            if current_area is not None:
+                result["recorded_areas"] = list(document.get("areas", []))
+                result["areas"] = [current_area]
+        return result
 
     async def ensure_indexes(self) -> None:
         await self.history.create_indexes(
@@ -61,6 +86,7 @@ class AlarmRepository:
                     name="resource_status",
                 ),
                 IndexModel([("started_at", DESCENDING)], name="started_at_desc"),
+                IndexModel([("updated_at", DESCENDING)], name="updated_at_desc"),
                 IndexModel(
                     [("areas", ASCENDING), ("started_at", DESCENDING)],
                     name="area_started_at",
@@ -151,6 +177,10 @@ class AlarmRepository:
                         "updated_at": now,
                         "last_disconnect_event_id": event.event_id,
                         "last_disconnect_details": event.details,
+                        "last_disconnect_at": timestamp_to_utc(event.timestamp),
+                        "last_disconnect_received_at": now,
+                        "last_disconnect_message": event.message,
+                        **({"areas": areas} if event.resource_type == "camera" else {}),
                     },
                     "$addToSet": {
                         "additional_disconnect_event_ids": event.event_id,
@@ -171,6 +201,10 @@ class AlarmRepository:
             "additional_disconnect_event_ids": [],
             "connect_event_id": None,
             "source_timestamp": event.timestamp,
+            "last_disconnect_at": started_at,
+            "last_disconnect_received_at": now,
+            "last_disconnect_message": event.message,
+            "last_disconnect_details": event.details,
             "source_time": event.time,
             "started_at": started_at,
             "resolved_at": None,
@@ -264,10 +298,22 @@ class AlarmRepository:
             resource_id=resource_id,
             status=status,
         )
+        if area and self.camera_mapping is not None:
+            # Legacy active cameras use the current mapping in both UI and filters.
+            query.pop("areas", None)
+            query["$or"] = [
+                {"areas": area},
+                {
+                    "resource_type": "camera",
+                    "status": "ACTIVE",
+                    "resource_id": {"$in": self.camera_mapping.area_to_camera_ids.get(area, [])},
+                    "areas": {"$nin": list(self.camera_mapping.area_to_camera_ids)},
+                },
+            ]
         total_items = await self.history.count_documents(query)
         cursor = (
             self.history.find(query)
-            .sort("started_at", DESCENDING)
+            .sort([("updated_at", DESCENDING), ("started_at", DESCENDING)])
             .skip((page - 1) * limit)
             .limit(limit)
         )
@@ -277,21 +323,21 @@ class AlarmRepository:
             "limit": limit,
             "total_items": total_items,
             "total_pages": (total_items + limit - 1) // limit,
-            "data": serialize_mongo(documents),
+            "data": [self._serialize_history(document) for document in documents],
         }
 
     async def get_history(self, history_id: str) -> dict[str, Any] | None:
         if not ObjectId.is_valid(history_id):
             return None
         document = await self.history.find_one({"_id": ObjectId(history_id)})
-        return serialize_mongo(document) if document else None
+        return self._serialize_history(document) if document else None
 
     async def list_active(self) -> list[dict[str, Any]]:
         cursor = self.history.find({"status": "ACTIVE"}).sort(
             "started_at", DESCENDING
         )
         documents = await cursor.to_list(length=None)
-        return serialize_mongo(documents)
+        return [self._serialize_history(document) for document in documents]
 
     async def count_active(self) -> int:
         return await self.history.count_documents({"status": "ACTIVE"})

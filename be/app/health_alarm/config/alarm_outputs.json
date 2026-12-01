@@ -1,26 +1,33 @@
 {
-  "AREA_01": {
+  "DCC": {
     "enabled": true,
     "base_url": "http://192.168.1.73",
     "on_path": "/AllOn",
     "off_path": "/AllOff",
     "timeout_seconds": 3
   },
-  "AREA_02": {
+  "MS2-1": {
     "enabled": false,
     "base_url": null,
     "on_path": "/AllOn",
     "off_path": "/AllOff",
     "timeout_seconds": 3
   },
-  "AREA_03": {
+  "MS2-2": {
     "enabled": false,
     "base_url": null,
     "on_path": "/AllOn",
     "off_path": "/AllOff",
     "timeout_seconds": 3
   },
-  "AREA_04": {
+  "PA": {
+    "enabled": false,
+    "base_url": null,
+    "on_path": "/AllOn",
+    "off_path": "/AllOff",
+    "timeout_seconds": 3
+  },
+  "WE": {
     "enabled": false,
     "base_url": null,
     "on_path": "/AllOn",

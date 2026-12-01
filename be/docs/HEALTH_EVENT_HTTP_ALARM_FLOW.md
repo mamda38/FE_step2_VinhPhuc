@@ -2,7 +2,7 @@
 
 ## 1. Mục tiêu
 
-Tài liệu này mô tả luồng xử lý cảnh báo đèn/còi HTTP cho 4 area dựa trên health event của camera và client.
+Tài liệu này mô tả luồng xử lý cảnh báo đèn/còi HTTP cho 5 area dựa trên health event của camera và client.
 
 - Mỗi camera có một area cố định trong file cấu hình `camera_id → area`.
 - Mỗi area tương ứng với một bộ đèn/còi có HTTP controller riêng.
@@ -73,17 +73,17 @@ flowchart TD
     B -- Có --> B1[Bỏ qua, không reset thời gian]
     B -- Không --> C[Đặt alarm_until = now + 30 giây]
     C --> D{Đèn/còi đang ON?}
-    D -- Không --> E[Gửi HTTP GET /AllOn]
+    D -- Không --> E[Gửi HTTP POST /AllOn]
     D -- Có --> F[Giữ ON và cập nhật alarm_until]
     E --> G[Theo dõi deadline]
     F --> G
     G --> H{Đã tới alarm_until?}
     H -- Chưa --> G
-    H -- Rồi --> I[Gửi HTTP GET /AllOff]
+    H -- Rồi --> I[Gửi HTTP POST /AllOff]
     I --> J[Lưu output_state = OFF]
 ```
 
-Ví dụ: `AREA_01` còn 10 giây thì nhận thêm một disconnect hợp lệ. Hệ thống giữ đèn/còi ON và đặt lại thời hạn tắt thành 30 giây kể từ event mới.
+Ví dụ: `DCC` còn 10 giây thì nhận thêm một disconnect hợp lệ. Hệ thống giữ đèn/còi ON và đặt lại thời hạn tắt thành 30 giây kể từ event mới.
 
 Event `CONNECTED` cập nhật trạng thái logic và lịch sử trong MongoDB, nhưng không kéo dài chu kỳ đèn/còi. Đèn/còi tự tắt khi tới `alarm_until`.
 
@@ -98,11 +98,11 @@ sequenceDiagram
     participant MAP as Camera-Area Config
     participant OUT as HTTP Alarm Outputs
 
-    HS->>AC: CLIENT_DISCONNECTED client:3, last_camera_ids=[10,11,12]
+    HS->>AC: CLIENT_DISCONNECTED client:3, last_camera_ids=[10,11,22]
     AC->>MAP: Tra area của camera 10, 11, 12
-    MAP-->>AC: AREA_01, AREA_01, AREA_03
-    AC->>AC: Lưu MongoDB snapshot client:3=[AREA_01, AREA_03]
-    AC->>OUT: GET /AllOn cho AREA_01 và AREA_03
+    MAP-->>AC: DCC, DCC, MS2-2
+    AC->>AC: Lưu MongoDB snapshot client:3=[DCC, MS2-2]
+    AC->>OUT: POST /AllOn cho DCC và MS2-2
 
     Note over AC: Camera có thể được phân tải lại trong thời gian client lỗi
 
@@ -126,7 +126,7 @@ Mỗi document biểu diễn một episode từ disconnect đến connected. Col
   "resource_key": "client:3",
   "resource_type": "client",
   "resource_id": 3,
-  "areas": ["AREA_01", "AREA_03"],
+  "areas": ["DCC", "MS2-2"],
   "status": "ACTIVE",
   "disconnect_event_id": "client_3_disconnected_1787020000123",
   "connect_event_id": null,
@@ -199,13 +199,13 @@ flowchart TD
     A[Backend khởi động] --> B[Kết nối MongoDB]
     B --> C[Đọc các history có status ACTIVE]
     C --> D[Khôi phục resource và snapshot area logic]
-    D --> E[Gửi HTTP GET /AllOff cho output đã enable]
-    E --> F[Đặt output_state của 4 area = OFF]
+    D --> E[Gửi HTTP POST /AllOff cho output đã enable]
+    E --> F[Đặt output_state của 5 area = OFF]
     F --> G[Không phát lại cảnh báo cũ]
     G --> H[Chờ health event mới]
 ```
 
-Trạng thái logic và lịch sử được phục hồi từ MongoDB, nhưng thời gian đèn/còi còn lại không được tiếp tục sau restart. Backend chủ động tắt cả 4 output và chỉ event disconnect mới mới tạo chu kỳ cảnh báo tiếp theo.
+Trạng thái logic và lịch sử được phục hồi từ MongoDB, nhưng thời gian đèn/còi còn lại không được tiếp tục sau restart. Backend chủ động tắt các output đã enable và chỉ event disconnect mới mới tạo chu kỳ cảnh báo tiếp theo.
 
 ## 9. API lịch sử cho giao diện
 
@@ -237,13 +237,14 @@ Mỗi dòng lịch sử nên hiển thị tối thiểu:
 3. Đèn và còi luôn đi cùng nhau, bật tối đa 30 giây rồi tự tắt.
 4. Event disconnect mới trong cùng area sẽ đặt lại thời hạn tắt thành 30 giây; event duplicate không đặt lại thời gian.
 5. Lưu history, trạng thái active, snapshot area của client và event receipt trong MongoDB.
-6. Sau backend restart: khôi phục trạng thái logic, tắt output của cả 4 area và không phát lại cảnh báo cũ.
+6. Sau backend restart: khôi phục trạng thái logic, tắt output của các area đã enable và không phát lại cảnh báo cũ.
 
 ## 11. Cấu hình HTTP output
 
 | Area | Base URL | ON path | OFF path | Enabled |
 |---|---|---|---|---|
-| `AREA_01` | `http://192.168.1.72` | `/AllOn` | `/AllOff` | `true` |
-| `AREA_02` |  | `/AllOn` | `/AllOff` | `false` |
-| `AREA_03` |  | `/AllOn` | `/AllOff` | `false` |
-| `AREA_04` |  | `/AllOn` | `/AllOff` | `false` |
+| `DCC` | `http://192.168.1.73` | `/AllOn` | `/AllOff` | `true` |
+| `MS2-1` |  | `/AllOn` | `/AllOff` | `false` |
+| `MS2-2` |  | `/AllOn` | `/AllOff` | `false` |
+| `PA` |  | `/AllOn` | `/AllOff` | `false` |
+| `WE` |  | `/AllOn` | `/AllOff` | `false` |

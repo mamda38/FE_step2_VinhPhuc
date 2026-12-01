@@ -35,7 +35,7 @@ def enabled_config():
 async def test_worker_turns_on_and_off_and_resets_deadline():
     transport = FakeTransport()
     worker = AreaAlarmWorker(
-        "AREA_01",
+        "DCC",
         enabled_config(),
         duration_seconds=0.08,
         on_retry_initial_seconds=0.01,
@@ -64,7 +64,7 @@ async def test_worker_turns_on_and_off_and_resets_deadline():
 async def test_disabled_worker_does_not_write_output():
     transport = FakeTransport()
     worker = AreaAlarmWorker(
-        "AREA_01",
+        "DCC",
         AlarmOutputConfig(enabled=False),
         duration_seconds=0.01,
         on_retry_initial_seconds=0.01,
@@ -84,7 +84,7 @@ async def test_disabled_worker_does_not_write_output():
 @pytest.mark.asyncio
 async def test_http_connection_error_stays_inside_worker():
     worker = AreaAlarmWorker(
-        "AREA_01",
+        "DCC",
         enabled_config(),
         duration_seconds=0.03,
         on_retry_initial_seconds=0.01,

@@ -4,12 +4,13 @@ import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
 
-AREA_NAMES = ("AREA_01", "AREA_02", "AREA_03", "AREA_04")
+AREA_NAMES = ("DCC", "MS2-1", "MS2-2", "PA", "WE")
 PACKAGE_DIR = Path(__file__).resolve().parent
 DEFAULT_CAMERA_MAPPING_PATH = PACKAGE_DIR / "config" / "camera_area_mapping.json"
 DEFAULT_OUTPUT_CONFIG_PATH = PACKAGE_DIR / "config" / "alarm_outputs.json"
@@ -25,9 +26,23 @@ class AlarmOutputConfig(BaseModel):
     on_path: str | None = None
     off_path: str | None = None
     timeout_seconds: float = Field(default=3.0, gt=0)
+    proxy_mode: Literal["environment", "explicit", "direct"] = "environment"
+    proxy_url_env: str = Field(
+        default="HEALTH_ALARM_PROXY_URL", pattern=r"^[A-Za-z_][A-Za-z0-9_]*$",
+    )
+    proxy_username_env: str | None = Field(
+        default=None, pattern=r"^[A-Za-z_][A-Za-z0-9_]*$",
+    )
+    proxy_password_env: str | None = Field(
+        default=None, pattern=r"^[A-Za-z_][A-Za-z0-9_]*$",
+    )
 
     @model_validator(mode="after")
     def validate_enabled_output(self) -> "AlarmOutputConfig":
+        if bool(self.proxy_username_env) != bool(self.proxy_password_env):
+            raise ValueError("proxy username and password environment names must be configured together")
+        if self.proxy_mode != "explicit" and self.proxy_username_env:
+            raise ValueError("proxy credential environment names require explicit proxy mode")
         if self.enabled and not self.base_url:
             raise ValueError("enabled HTTP output requires base_url")
         if self.base_url:
@@ -50,7 +65,7 @@ class AlarmOutputConfig(BaseModel):
 
 @dataclass(frozen=True)
 class AlarmSettings:
-    alarm_duration_seconds: float = 3.0
+    alarm_duration_seconds: float = 30.0
     history_retention_days: int = 90
     on_retry_initial_seconds: float = 1.0
     on_retry_max_seconds: float = 5.0

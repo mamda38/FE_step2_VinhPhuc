@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { getHealthAlarmHistory } from "./healthAlarmHistoryService";
+import {
+  getHealthAlarmHistory,
+  subscribeToHealthAlarmHistoryUpdates,
+} from "./healthAlarmHistoryService";
 
 
 const EMPTY_RESULT = {
@@ -64,6 +67,8 @@ export function useHealthAlarmHistory(filters) {
     status,
     refreshKey,
   ]);
+
+  useEffect(() => subscribeToHealthAlarmHistoryUpdates(refresh), [refresh]);
 
   return { ...result, loading, error, refresh };
 }

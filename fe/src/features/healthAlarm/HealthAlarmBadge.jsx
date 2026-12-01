@@ -49,7 +49,8 @@ function AlarmCard({ episode, copy, locale }) {
   const active = episode.status === "ACTIVE";
   const ResourceIcon = episode.resource_type === "camera" ? CameraOff : MonitorX;
   const cameraIds = relatedCameraIds(episode);
-  const details = episode.disconnect_details ?? {};
+  const details = episode.last_disconnect_details ?? episode.disconnect_details ?? {};
+  const message = episode.last_disconnect_message ?? episode.message;
 
   return (
     <article
@@ -90,6 +91,10 @@ function AlarmCard({ episode, copy, locale }) {
           </div>
 
           <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+            <dt className="text-slate-500">{copy.receivedAt}</dt>
+            <dd className="text-right text-slate-800">
+              {formatDate(episode.last_disconnect_received_at ?? (active ? episode.updated_at : episode.created_at), locale)}
+            </dd>
             <dt className="text-slate-500">{copy.disconnectedAt}</dt>
             <dd className="text-right text-slate-800">{formatDate(episode.started_at, locale)}</dd>
             {!active && (
@@ -114,10 +119,10 @@ function AlarmCard({ episode, copy, locale }) {
             )}
           </dl>
 
-          {episode.message && (
+          {message && (
             <p className="mt-2 rounded-lg bg-white/70 px-2 py-1.5 text-xs text-slate-700">
               <span className="font-medium">{copy.message}: </span>
-              {episode.message}
+              {message}
             </p>
           )}
 
@@ -138,7 +143,7 @@ function AlarmCard({ episode, copy, locale }) {
 }
 
 
-export default function HealthAlarmBadge({ user }) {
+export default function HealthAlarmBadge({ user, placement = "floating" }) {
   const { i18n } = useTranslation();
   const language = i18n.resolvedLanguage?.startsWith("en") ? "en" : "vi";
   const locale = language === "en" ? "en-US" : "vi-VN";
@@ -164,9 +169,12 @@ export default function HealthAlarmBadge({ user }) {
     if (nextOpen) markAllRead();
   };
 
-  // Keep the trigger mounted while its popover is open so the user can read
-  // the details. Once it closes, hide it if every active alarm has been read.
-  if (!open && unreadActiveCount === 0) return null;
+  const isHeader = placement === "header";
+  const hasUnreadActiveAlarms = unreadActiveCount > 0;
+
+  // The header button stays visible even without new alerts.
+  // Floating alerts hide once all active alerts have been read.
+  if (!isHeader && !open && !hasUnreadActiveAlarms) return null;
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
@@ -176,11 +184,17 @@ export default function HealthAlarmBadge({ user }) {
           variant="ghost"
           size="icon"
           aria-label={copy.openLabel}
-          className="fixed bottom-4 right-4 z-40 h-14 w-14 overflow-visible rounded-full border-4 border-white/90 bg-gradient-to-br from-red-400 via-red-500 to-red-700 text-white shadow-[0_0_0_5px_rgba(239,68,68,0.18),0_8px_28px_rgba(220,38,38,0.55)] transition-transform hover:scale-105 hover:bg-red-600 lg:bottom-6 lg:right-6 lg:h-16 lg:w-16"
+          title={copy.openLabel}
+          className={isHeader
+            ? "header-button-neumorphism relative h-8 w-8 shrink-0 overflow-visible rounded-full border-none text-white lg:h-9 lg:w-9 " + (hasUnreadActiveAlarms ? "bg-red-600 hover:bg-red-700" : "bg-transparent hover:bg-white/10")
+            : "fixed bottom-4 right-4 z-40 h-14 w-14 overflow-visible rounded-full border-4 border-white/90 bg-gradient-to-br from-red-400 via-red-500 to-red-700 text-white shadow-[0_0_0_5px_rgba(239,68,68,0.18),0_8px_28px_rgba(220,38,38,0.55)] transition-transform hover:scale-105 hover:bg-red-600 lg:bottom-6 lg:right-6 lg:h-16 lg:w-16"
+          }
         >
-          <span className="pointer-events-none absolute inset-0 -z-10 animate-ping rounded-full bg-red-500/35" />
-          <span className="pointer-events-none absolute inset-1 rounded-full border border-white/35" />
-          <Siren className="relative h-7 w-7 animate-pulse lg:h-8 lg:w-8" />
+          {hasUnreadActiveAlarms && (
+            <span className="pointer-events-none absolute inset-0 -z-10 animate-ping rounded-full bg-red-500/35" />
+          )}
+          {!isHeader && <span className="pointer-events-none absolute inset-1 rounded-full border border-white/35" />}
+          <Siren className={"relative " + (isHeader ? "h-4 w-4 lg:h-5 lg:w-5" : "h-7 w-7 lg:h-8 lg:w-8") + (hasUnreadActiveAlarms ? " animate-pulse" : "")} />
           {unreadActiveCount > 0 && (
             <span className="absolute -right-2 -top-2 inline-flex min-h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1 text-[11px] font-bold leading-none text-white shadow-lg ring-2 ring-white">
               {unreadActiveCount > 99 ? "99+" : unreadActiveCount}
@@ -190,7 +204,7 @@ export default function HealthAlarmBadge({ user }) {
       </PopoverTrigger>
       <PopoverContent
         align="end"
-        side="top"
+        side={isHeader ? "bottom" : "top"}
         sideOffset={8}
         className="w-[min(28rem,calc(100vw-1rem))] border-white/20 bg-white/95 p-0 shadow-2xl backdrop-blur-xl"
       >

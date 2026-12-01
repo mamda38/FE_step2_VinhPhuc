@@ -34,8 +34,10 @@ async def alarm_router_lifespan(_app):
     selected_service: HealthAlarmService | None = None
     try:
         settings = AlarmSettings.from_environment()
-        repository = AlarmRepository(settings.history_retention_days)
         camera_mapping = load_camera_area_mapping(settings.camera_mapping_path)
+        repository = AlarmRepository(
+            settings.history_retention_days, camera_mapping=camera_mapping,
+        )
         alarm_outputs = load_alarm_outputs(settings.output_config_path)
         output_manager = HttpAlarmOutputManager(
             alarm_outputs,

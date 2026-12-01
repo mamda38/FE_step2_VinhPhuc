@@ -138,7 +138,7 @@ def camera_disconnected(event_id="camera_12_disconnected_1787020000123"):
         "message": "Camera 12 disconnected",
         "details": {
             "cameraId": 12,
-            "area_name": "AREA_01",
+            "area_name": "DCC",
             "source_owner": 2,
             "running_on_client": 3,
             "last_seen_at": 1787019970.123,
@@ -162,7 +162,7 @@ def camera_connected(event_id="camera_12_connected_1787020150456"):
         "message": "Camera 12 connected",
         "details": {
             "cameraId": 12,
-            "area_name": "AREA_01",
+            "area_name": "DCC",
             "source_owner": 2,
             "running_on_client": 3,
             "last_seen_at": 1787020150.0,
@@ -271,10 +271,10 @@ async def test_camera_disconnect_then_connect_lifecycle(guide_service):
     up = await service.process_batch(make_batch(camera_connected()))
 
     assert down.processed == 1
-    assert down.results[0].areas == ["AREA_01"]
+    assert down.results[0].areas == ["DCC"]
     assert up.processed == 1
-    assert up.results[0].areas == ["AREA_01"]
-    assert output.triggers == [["AREA_01"]]
+    assert up.results[0].areas == ["DCC"]
+    assert output.triggers == [["DCC"]]
     assert repository.history[0]["status"] == "RESOLVED"
     assert "camera:12" not in repository.active
     assert [event["action"] for event in publisher.events] == [
@@ -291,10 +291,10 @@ async def test_client_disconnect_then_connect_lifecycle(guide_service):
     up = await service.process_batch(make_batch(client_connected()))
 
     assert down.processed == 1
-    assert down.results[0].areas == ["AREA_01"]
+    assert down.results[0].areas == ["DCC"]
     assert up.processed == 1
-    assert up.results[0].areas == ["AREA_01"]
-    assert output.triggers == [["AREA_01"]]
+    assert up.results[0].areas == ["DCC"]
+    assert output.triggers == [["DCC"]]
     assert repository.history[0]["status"] == "RESOLVED"
     assert "client:3" not in repository.active
     assert [event["action"] for event in publisher.events] == [
@@ -327,7 +327,7 @@ async def test_disconnect_then_connect_in_same_batch_keeps_order(
         resource_key,
     ]
     assert resource_key not in repository.active
-    assert output.triggers == [["AREA_01"]]
+    assert output.triggers == [["DCC"]]
     assert [event["action"] for event in publisher.events] == [
         "ACTIVE",
         "RESOLVED",
@@ -344,7 +344,7 @@ async def test_duplicate_disconnect_does_not_trigger_output_twice(guide_service)
 
     assert first.processed == 1
     assert retry.duplicate == 1
-    assert output.triggers == [["AREA_01"]]
+    assert output.triggers == [["DCC"]]
     assert len(repository.history) == 1
     assert len(publisher.events) == 1
 
@@ -363,8 +363,8 @@ async def test_client_falls_back_to_camera_ids_when_last_list_is_empty(
     response = await service.process_batch(make_batch(event))
 
     assert response.processed == 1
-    assert response.results[0].areas == ["AREA_01"]
-    assert output.triggers == [["AREA_01"]]
+    assert response.results[0].areas == ["DCC"]
+    assert output.triggers == [["DCC"]]
     assert publisher.events[0]["action"] == "ACTIVE"
 
 
@@ -415,9 +415,9 @@ async def test_client_partial_mapping_alarms_valid_area_and_reports_missing_came
     response = await service.process_batch(make_batch(event))
 
     assert response.processed == 1
-    assert response.results[0].areas == ["AREA_01"]
+    assert response.results[0].areas == ["DCC"]
     assert response.results[0].missing_camera_ids == [999]
-    assert output.triggers == [["AREA_01"]]
+    assert output.triggers == [["DCC"]]
     assert repository.history[0]["missing_camera_ids"] == [999]
     assert publisher.events[0]["action"] == "ACTIVE"
 

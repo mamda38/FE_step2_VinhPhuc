@@ -34,7 +34,7 @@ import { useHealthAlarmHistory } from "./useHealthAlarmHistory";
 
 
 const PAGE_SIZES = [10, 20, 50, 100];
-const AREAS = ["AREA_01", "AREA_02", "AREA_03", "AREA_04"];
+const AREAS = ["DCC", "MS2-1", "MS2-2", "PA", "WE"];
 
 
 export default function HealthAlarmHistoryPage() {
@@ -167,6 +167,7 @@ export default function HealthAlarmHistoryPage() {
                   <TableHead className="px-4 text-slate-600">{copy.resourceType}</TableHead>
                   <TableHead className="text-slate-600">{copy.status}</TableHead>
                   <TableHead className="text-slate-600">{copy.area}</TableHead>
+                  <TableHead className="text-slate-600">{copy.receivedAt}</TableHead>
                   <TableHead className="text-slate-600">{copy.disconnectedAt}</TableHead>
                   <TableHead className="text-slate-600">{copy.resolvedAt}</TableHead>
                   <TableHead className="text-slate-600">{copy.duration}</TableHead>
@@ -199,11 +200,12 @@ export default function HealthAlarmHistoryPage() {
                         </span>
                       </TableCell>
                       <TableCell>{episode.areas?.length ? episode.areas.join(", ") : copy.noData}</TableCell>
+                      <TableCell>{formatDate(episode.last_disconnect_received_at ?? (active ? episode.updated_at : episode.created_at))}</TableCell>
                       <TableCell>{formatDate(episode.started_at)}</TableCell>
                       <TableCell>{formatDate(episode.resolved_at)}</TableCell>
                       <TableCell>{formatDuration(episode.duration_seconds)}</TableCell>
-                      <TableCell className="max-w-64 truncate" title={episode.message || ""}>
-                        {episode.message || copy.noData}
+                      <TableCell className="max-w-64 truncate" title={episode.last_disconnect_message ?? episode.message ?? ""}>
+                        {episode.last_disconnect_message ?? episode.message ?? copy.noData}
                       </TableCell>
                       <TableCell className="pr-4 text-right">
                         <HealthAlarmHistoryDetails

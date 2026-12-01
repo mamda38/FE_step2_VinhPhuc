@@ -178,7 +178,7 @@ def make_service(publisher):
     repository = FakeRepository()
     output = FakeOutputManager()
     mapping = CameraAreaMapping(
-        {"AREA_01": [10], "AREA_02": [], "AREA_03": [], "AREA_04": []}
+        {"DCC": [10], "MS2-1": [], "MS2-2": [], "PA": []}
     )
     return (
         HealthAlarmService(
@@ -208,7 +208,7 @@ async def test_service_publishes_active_then_resolved_and_skips_duplicate():
 
     assert response.processed == 2
     assert duplicate.duplicate == 1
-    assert output.triggers == [["AREA_01"]]
+    assert output.triggers == [["DCC"]]
     assert [(event[0], event[1]) for event in publisher.events] == [
         ("ACTIVE", "camera-down-1"),
         ("RESOLVED", "camera-up-1"),
@@ -226,7 +226,7 @@ async def test_publisher_failure_does_not_fail_ingestion_or_output_trigger():
     )
 
     assert response.processed == 1
-    assert output.triggers == [["AREA_01"]]
+    assert output.triggers == [["DCC"]]
 
 
 @pytest.mark.asyncio
@@ -235,7 +235,7 @@ async def test_ignored_event_is_not_published():
     repository = FakeRepository()
     output = FakeOutputManager()
     mapping = CameraAreaMapping(
-        {"AREA_01": [], "AREA_02": [], "AREA_03": [], "AREA_04": []}
+        {"DCC": [], "MS2-1": [], "MS2-2": [], "PA": []}
     )
     service = HealthAlarmService(
         repository,

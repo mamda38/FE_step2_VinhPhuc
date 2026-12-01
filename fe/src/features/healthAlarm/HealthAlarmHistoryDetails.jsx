@@ -74,6 +74,7 @@ export default function HealthAlarmHistoryDetails({
         </div>
 
         <dl>
+          <DetailLine label={copy.receivedAt} value={formatDate(episode.last_disconnect_received_at ?? (active ? episode.updated_at : episode.created_at))} copy={copy} />
           <DetailLine label={copy.disconnectedAt} value={formatDate(episode.started_at)} copy={copy} />
           <DetailLine label={copy.resolvedAt} value={formatDate(episode.resolved_at)} copy={copy} />
           <DetailLine label={copy.duration} value={formatDuration(episode.duration_seconds)} copy={copy} />

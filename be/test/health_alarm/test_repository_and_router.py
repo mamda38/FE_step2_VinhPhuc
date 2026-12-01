@@ -1,3 +1,4 @@
+from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -5,8 +6,9 @@ import pytest
 from fastapi import FastAPI
 
 import app.health_alarm.router as router_module
+from app.health_alarm.config import CameraAreaMapping
 from app.health_alarm.repository import AlarmRepository
-from app.health_alarm.schemas import BatchProcessResponse, EventProcessResult
+from app.health_alarm.schemas import BatchProcessResponse, EventProcessResult, HealthEvent
 
 
 class FakeCollection:
@@ -72,7 +74,7 @@ def test_history_query_contains_all_supported_filters():
     query = AlarmRepository.build_history_query(
         start_time=start,
         end_time=end,
-        area="AREA_01",
+        area="DCC",
         resource_type="camera",
         resource_id=10,
         status="ACTIVE",
@@ -80,7 +82,7 @@ def test_history_query_contains_all_supported_filters():
 
     assert query == {
         "started_at": {"$gte": start, "$lte": end},
-        "areas": "AREA_01",
+        "areas": "DCC",
         "resource_type": "camera",
         "resource_id": 10,
         "status": "ACTIVE",
@@ -99,7 +101,7 @@ class FakeApiService:
                     event_id=batch.events[0].event_id,
                     outcome="processed",
                     resource_key=batch.events[0].resource_key,
-                    areas=["AREA_01"],
+                    areas=["DCC"],
                 )
             ],
         )
@@ -158,3 +160,96 @@ async def test_router_exposes_batch_history_active_and_status(monkeypatch):
     assert history_response.status_code == 200
     assert active_response.json() == {"total_items": 0, "data": []}
     assert status_response.json()["started"] is True
+
+
+def test_legacy_active_camera_uses_current_area_and_actual_receipt_time():
+    repository = AlarmRepository(camera_mapping=CameraAreaMapping({"DCC": [3]}))
+    started = datetime(2026, 8, 18, 2, 26, 40, tzinfo=timezone.utc)
+    received = datetime(2026, 10, 15, 8, 46, 24, tzinfo=timezone.utc)
+    original = {
+        "resource_type": "camera", "resource_id": 3, "status": "ACTIVE",
+        "areas": ["AREA_01"], "started_at": started,
+        "created_at": started, "updated_at": received,
+    }
+    result = repository._serialize_history(original)
+
+    assert result["areas"] == ["DCC"]
+    assert result["recorded_areas"] == ["AREA_01"]
+    assert result["last_disconnect_received_at"] == "2026-10-15T08:46:24Z"
+    assert result["started_at"] == "2026-08-18T02:26:40Z"
+    assert original["areas"] == ["AREA_01"]
+    assert original["started_at"] == started
+
+
+@pytest.mark.parametrize("resource_type,status", [("client", "ACTIVE"), ("camera", "RESOLVED")])
+def test_legacy_client_snapshot_and_resolved_history_are_preserved(resource_type, status):
+    repository = AlarmRepository(camera_mapping=CameraAreaMapping({"DCC": [3]}))
+    created = datetime(2026, 8, 18, tzinfo=timezone.utc)
+    updated = datetime(2026, 10, 15, tzinfo=timezone.utc)
+    record = {
+        "resource_type": resource_type, "resource_id": 3, "status": status,
+        "areas": ["AREA_01"], "created_at": created, "updated_at": updated,
+    }
+    result = repository._serialize_history(record)
+
+    assert result["areas"] == ["AREA_01"]
+    assert "recorded_areas" not in result
+    if status == "RESOLVED":
+        assert result["last_disconnect_received_at"] == "2026-08-18T00:00:00Z"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("resource_type,expected_areas", [("camera", ["DCC"]), ("client", ["AREA_01"])])
+async def test_repeat_disconnect_keeps_episode_start_and_tracks_latest_event(
+    monkeypatch, resource_type, expected_areas
+):
+    import app.health_alarm.repository as repository_module
+
+    started = datetime(2026, 8, 18, tzinfo=timezone.utc)
+    received = datetime(2026, 10, 15, tzinfo=timezone.utc)
+    record = {
+        "_id": "episode-1", "resource_key": f"{resource_type}:3",
+        "status": "ACTIVE", "areas": ["AREA_01"], "started_at": started,
+        "source_timestamp": started.timestamp(), "disconnect_event_id": "first",
+        "additional_disconnect_event_ids": [], "missing_camera_ids": [],
+    }
+
+    class Collection:
+        async def find_one(self, *args, **kwargs):
+            return deepcopy(record)
+
+        async def update_one(self, query, update):
+            record.update(update["$set"])
+            record["additional_disconnect_event_ids"].append(update["$addToSet"]["additional_disconnect_event_ids"])
+
+    collection = Collection()
+    monkeypatch.setattr(repository_module, "get_collection", lambda _name: collection)
+    monkeypatch.setattr(repository_module, "utc_now", lambda: received)
+    event = HealthEvent(
+        event_id="new-disconnect", type=f"{resource_type.upper()}_DISCONNECTED",
+        resource_type=resource_type, resource_id=3, status="DISCONNECTED",
+        timestamp=received.timestamp(), time="26/10/15_07:00:00.000",
+        message="new event", details={"reason": "latest reason"},
+    )
+    result = await AlarmRepository().create_or_update_active_episode(event, ["DCC"])
+
+    assert result["areas"] == expected_areas
+    assert result["started_at"] == started
+    assert result["disconnect_event_id"] == "first"
+    assert result["source_timestamp"] == started.timestamp()
+    assert result["last_disconnect_at"] == received
+    assert result["last_disconnect_received_at"] == received
+    assert result["last_disconnect_message"] == "new event"
+    assert result["last_disconnect_details"] == {"reason": "latest reason"}
+
+
+def test_explicit_disconnect_receipt_time_is_preserved_after_recovery():
+    repository = AlarmRepository()
+    received = datetime(2026, 10, 15, 8, 0, tzinfo=timezone.utc)
+    resolved = datetime(2026, 10, 15, 9, 0, tzinfo=timezone.utc)
+    result = repository._serialize_history({
+        "status": "RESOLVED", "last_disconnect_received_at": received,
+        "updated_at": resolved,
+    })
+
+    assert result["last_disconnect_received_at"] == "2026-10-15T08:00:00Z"
